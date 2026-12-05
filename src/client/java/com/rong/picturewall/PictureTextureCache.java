@@ -121,13 +121,18 @@ public final class PictureTextureCache {
 
 	private static void load(String source) {
 		try {
+			if (isVideoStreamUrl(source)) {
+				loadVideo(source, () -> PictureVideoPlayer.openStream(source));
+				return;
+			}
 			byte[] bytes = readBytes(source);
 			if (PictureGifPlayer.isGif(bytes) && PictureGifPlayer.isAnimated(bytes)) {
 				loadGif(source, bytes);
 				return;
 			}
 			if (PictureVideoPlayer.isMp4(bytes)) {
-				loadVideo(source, bytes);
+				byte[] videoBytes = bytes;
+				loadVideo(source, () -> PictureVideoPlayer.open(videoBytes));
 				return;
 			}
 			ImageSize size = validateImage(bytes);
@@ -238,7 +243,7 @@ public final class PictureTextureCache {
 		}
 	}
 
-	private static void loadVideo(String source, byte[] bytes) throws IOException {
+	private static void loadVideo(String source, VideoPlayerFactory playerFactory) throws IOException {
 		if (!reserveVideoSlot()) {
 			throw new IOException("The client already has the maximum number of active videos");
 		}
@@ -247,7 +252,7 @@ public final class PictureTextureCache {
 		boolean memoryReserved = false;
 		boolean handedOff = false;
 		try {
-			player = PictureVideoPlayer.open(bytes);
+			player = playerFactory.open();
 			memoryBytes = player.reservedMemoryBytes();
 			if (!reserveTextureMemory(memoryBytes)) {
 				throw new IOException("The picture texture memory limit has been reached");
@@ -268,6 +273,26 @@ public final class PictureTextureCache {
 				}
 				ACTIVE_VIDEO_COUNT.decrementAndGet();
 			}
+		}
+	}
+
+	private static boolean isVideoStreamUrl(String source) {
+		try {
+			URI uri = URI.create(source);
+			if (uri.getHost() == null
+					|| !("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))) {
+				return false;
+			}
+			String path = uri.getPath();
+			if (path == null) {
+				return false;
+			}
+			String normalizedPath = path.toLowerCase(java.util.Locale.ROOT);
+			return normalizedPath.endsWith(".m3u8")
+					|| normalizedPath.endsWith(".m3u")
+					|| normalizedPath.endsWith(".mpd");
+		} catch (IllegalArgumentException exception) {
+			return false;
 		}
 	}
 
@@ -298,7 +323,7 @@ public final class PictureTextureCache {
 			TEXTURE_COUNT.decrementAndGet();
 			ACTIVE_VIDEO_COUNT.decrementAndGet();
 			FAILED.add(source);
-			PictureWallMod.LOGGER.error("Could not start MP4 playback for {}", source, exception);
+			PictureWallMod.LOGGER.error("Could not start video playback for {}", source, exception);
 		} finally {
 			LOADING.remove(source);
 		}
@@ -519,5 +544,10 @@ public final class PictureTextureCache {
 		} finally {
 			connection.disconnect();
 		}
+	}
+
+	@FunctionalInterface
+	private interface VideoPlayerFactory {
+		PictureVideoPlayer open() throws IOException;
 	}
 }
