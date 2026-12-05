@@ -40,14 +40,15 @@ import java.util.concurrent.TimeUnit;
 
 final class PictureVideoPlayer {
 	static final int MAX_VIDEO_BYTES = 50 * 1024 * 1024;
-	private static final int MAX_VIDEO_DIMENSION = 1920;
-	private static final long MAX_VIDEO_PIXELS = 2_073_600L;
+	static final int MAX_VIDEO_DIMENSION = 1920;
+	static final long MAX_VIDEO_PIXELS = 2_073_600L;
 	private static final double MAX_VIDEO_DURATION_SECONDS = 300.0;
 	private static final long MIN_FRAME_INTERVAL_NANOS = 33_333_333L;
 	private static final int FRAME_BUFFER_COUNT = 3;
 
 	private final byte[] data;
 	private final Metadata metadata;
+	private final String streamUrl;
 	private final ArrayBlockingQueue<ByteBuffer> frames = new ArrayBlockingQueue<>(2);
 	private final ArrayBlockingQueue<ByteBuffer> reusableFrames = new ArrayBlockingQueue<>(FRAME_BUFFER_COUNT);
 	private volatile boolean running;
@@ -59,11 +60,19 @@ final class PictureVideoPlayer {
 
 	private PictureVideoPlayer(byte[] data, Metadata metadata, Decoder decoder,
 			NativeImage initialFrame, double initialTimestamp) {
+		this(data, metadata, decoder, initialFrame, initialTimestamp, null, null);
+	}
+
+	private PictureVideoPlayer(byte[] data, Metadata metadata, Decoder decoder,
+			NativeImage initialFrame, double initialTimestamp, String streamUrl,
+			FfmpegHardwareDecoder hardwareDecoder) {
 		this.data = data;
 		this.metadata = metadata;
+		this.streamUrl = streamUrl;
 		this.decoder = decoder;
 		this.initialFrame = initialFrame;
 		this.initialTimestamp = initialTimestamp;
+		this.hardwareDecoder = hardwareDecoder;
 	}
 
 	static boolean isMp4(byte[] data) {
@@ -118,6 +127,54 @@ final class PictureVideoPlayer {
 			}
 			closeDecoder(decoder);
 			throw new IOException("Could not decode the first MP4 frame", exception);
+		}
+	}
+
+	static PictureVideoPlayer openStream(String source) throws IOException {
+		Metadata metadata = FfmpegHardwareDecoder.probeStream(source);
+		int frameBytes;
+		try {
+			frameBytes = Math.multiplyExact(Math.multiplyExact(metadata.width(), metadata.height()), 3);
+		} catch (ArithmeticException exception) {
+			throw new IOException("Video stream dimensions exceed the supported limits", exception);
+		}
+
+		IOException hardwareFailure;
+		try {
+			return openStream(source, metadata, frameBytes, true);
+		} catch (IOException exception) {
+			hardwareFailure = exception;
+		}
+		try {
+			return openStream(source, metadata, frameBytes, false);
+		} catch (IOException exception) {
+			exception.addSuppressed(hardwareFailure);
+			throw exception;
+		}
+	}
+
+	private static PictureVideoPlayer openStream(String source, Metadata metadata, int frameBytes,
+			boolean useHardwareAcceleration) throws IOException {
+		FfmpegHardwareDecoder streamDecoder = FfmpegHardwareDecoder.openStream(
+				source, metadata, useHardwareAcceleration);
+		NativeImage initialFrame = null;
+		try {
+			ByteBuffer frame = ByteBuffer.allocateDirect(frameBytes);
+			if (!streamDecoder.readFrame(frame)) {
+				streamDecoder.verifyExit();
+				throw new IOException("FFmpeg did not receive a video frame from the stream");
+			}
+			initialFrame = toNativeImage(frame, metadata.width(), metadata.height());
+			return new PictureVideoPlayer(null, metadata, null, initialFrame, 0.0, source, streamDecoder);
+		} catch (IOException | RuntimeException exception) {
+			if (initialFrame != null) {
+				initialFrame.close();
+			}
+			streamDecoder.close();
+			if (exception instanceof IOException ioException) {
+				throw ioException;
+			}
+			throw new IOException("Could not decode the first video stream frame", exception);
 		}
 	}
 
@@ -250,6 +307,30 @@ final class PictureVideoPlayer {
 		}
 	}
 
+	private static NativeImage toNativeImage(ByteBuffer frame, int width, int height) throws IOException {
+		int byteCount = Math.multiplyExact(Math.multiplyExact(width, height), 3);
+		if (frame.remaining() != byteCount) {
+			throw new IOException("Decoded video stream frame has an unexpected size");
+		}
+		byte[] pixels = new byte[byteCount];
+		frame.duplicate().get(pixels);
+		NativeImage nativeImage = new NativeImage(width, height, false);
+		try {
+			for (int y = 0, offset = 0; y < height; y++) {
+				for (int x = 0; x < width; x++, offset += 3) {
+					int blue = pixels[offset] & 0xFF;
+					int green = pixels[offset + 1] & 0xFF;
+					int red = pixels[offset + 2] & 0xFF;
+					nativeImage.setColor(x, y, 0xFF000000 | (blue << 16) | (green << 8) | red);
+				}
+			}
+			return nativeImage;
+		} catch (RuntimeException exception) {
+			nativeImage.close();
+			throw exception;
+		}
+	}
+
 	private static void copyPixels(BufferedImage buffered, NativeImage nativeImage) throws IOException {
 		if (buffered.getWidth() != nativeImage.getWidth() || buffered.getHeight() != nativeImage.getHeight()) {
 			throw new IOException("Video frame dimensions changed during playback");
@@ -291,7 +372,9 @@ final class PictureVideoPlayer {
 	}
 
 	private static void closeDecoder(Decoder decoder) {
-		closeChannel(decoder.channel);
+		if (decoder != null) {
+			closeChannel(decoder.channel);
+		}
 	}
 
 	private static void closeChannel(SeekableByteChannel channel) {
@@ -345,11 +428,15 @@ final class PictureVideoPlayer {
 				play();
 			} catch (IOException | RuntimeException exception) {
 				if (running) {
-					PictureWallMod.LOGGER.warn("MP4 playback stopped", exception);
+					PictureWallMod.LOGGER.warn("Video playback stopped", exception);
 				}
 			} finally {
 				running = false;
 				closeDecoder(decoder);
+				FfmpegHardwareDecoder activeHardwareDecoder = hardwareDecoder;
+				if (activeHardwareDecoder != null) {
+					activeHardwareDecoder.close();
+				}
 				drainFrames();
 				onStopped.run();
 			}
@@ -357,6 +444,10 @@ final class PictureVideoPlayer {
 	}
 
 	private void play() throws IOException {
+		if (streamUrl != null) {
+			playStream();
+			return;
+		}
 		try {
 			playWithHardwareDecoder();
 		} catch (IOException exception) {
@@ -368,10 +459,52 @@ final class PictureVideoPlayer {
 		}
 	}
 
+	private void playStream() throws IOException {
+		boolean useHardwareAcceleration = hardwareDecoder != null
+				&& hardwareDecoder.usesHardwareAcceleration();
+		while (running) {
+			try {
+				playWithHardwareDecoder();
+				if (running) {
+					throw new IOException("FFmpeg video stream stopped unexpectedly");
+				}
+			} catch (IOException exception) {
+				if (!running) {
+					return;
+				}
+				boolean streamEnded = exception instanceof VideoStreamEndedException;
+				if (streamEnded) {
+					PictureWallMod.LOGGER.debug("Video stream ended; reconnecting");
+				} else {
+					PictureWallMod.LOGGER.warn("Video stream playback failed; reconnecting", exception);
+				}
+				if (useHardwareAcceleration && !streamEnded) {
+					PictureWallMod.LOGGER.warn(
+							"Retrying the video stream with FFmpeg software decoding after a GPU decode failure");
+					useHardwareAcceleration = false;
+				}
+				waitUntil(System.nanoTime() + TimeUnit.SECONDS.toNanos(2));
+				if (!running) {
+					return;
+				}
+				try {
+					hardwareDecoder = FfmpegHardwareDecoder.openStream(
+							streamUrl, metadata, useHardwareAcceleration);
+				} catch (IOException reconnectException) {
+					hardwareDecoder = null;
+					PictureWallMod.LOGGER.warn("Could not reconnect to the video stream", reconnectException);
+				}
+			}
+		}
+	}
+
 	private void playWithHardwareDecoder() throws IOException {
 		long playbackStartNanos = System.nanoTime();
-		int decodedFrames = 0;
-		FfmpegHardwareDecoder currentDecoder = FfmpegHardwareDecoder.open(data, metadata);
+		long decodedFrames = 0;
+		FfmpegHardwareDecoder currentDecoder = hardwareDecoder;
+		if (currentDecoder == null) {
+			currentDecoder = FfmpegHardwareDecoder.open(data, metadata);
+		}
 		hardwareDecoder = currentDecoder;
 		try {
 			while (running) {
@@ -392,7 +525,10 @@ final class PictureVideoPlayer {
 						return;
 					}
 					currentDecoder.verifyExit();
-					throw new IOException("FFmpeg hardware decoder stopped unexpectedly");
+					if (streamUrl == null) {
+						throw new IOException("FFmpeg hardware decoder stopped unexpectedly");
+					}
+					throw new VideoStreamEndedException();
 				}
 				waitUntil(playbackStartNanos + decodedFrames * MIN_FRAME_INTERVAL_NANOS);
 				if (!running) {
@@ -559,5 +695,11 @@ final class PictureVideoPlayer {
 	}
 
 	private record Decoder(SeekableByteChannel channel, FrameGrab grab) {
+	}
+
+	private static final class VideoStreamEndedException extends IOException {
+		private VideoStreamEndedException() {
+			super("Video stream ended; reconnecting");
+		}
 	}
 }
