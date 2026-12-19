@@ -29,6 +29,7 @@
   "picturewall.picker.invalid_path": "文件夹路径无效",
   "picturewall.crop.title": "图片裁剪",
   "picturewall.crop.hint": "拖动裁剪框或调整百分比；连通画框会拼成一张图",
+  "picturewall.crop.panel_title": "裁剪范围",
   "picturewall.crop.left": "左侧",
   "picturewall.crop.top": "顶部",
   "picturewall.crop.right": "右侧",

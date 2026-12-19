@@ -2,12 +2,12 @@
 
 适用于 Minecraft 1.21.1 的 Fabric 模组，可把本地图片、动画 GIF 或 MP4 视频显示在游戏世界的墙面上。
 
-下载：请在 [v1.5.8 发布页](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.8) 按 Minecraft 版本选择对应 JAR：1.21.1 使用 `picturewall-1.5.8.jar`，1.20.1 使用 `picturewall-1.5.8-mc1.20.1.jar`。
+下载：Minecraft 1.21.1 请前往 [v1.5.9 发布页](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.9) 下载 `picturewall-1.5.9.jar`。Minecraft 1.20.1 请前往 [v1.5.8 发布页](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.8) 下载 `picturewall-1.5.8-mc1.20.1.jar`。
 
 ## 安装与使用
 
 1. 安装 Minecraft 1.21.1、Fabric Loader 0.16.10 或更新版本，以及对应的 Fabric API；多人游戏时，服务器和所有客户端都需要安装本模组。
-2. 将发布页中的 `picturewall-1.5.8.jar` 放入游戏目录的 `mods` 文件夹。
+2. 将对应版本的 JAR 放入游戏目录的 `mods` 文件夹。
 3. 用 8 根木棍围住 1 个玻璃板合成画框，也可以输入 `/give @s picturewall:picture_frame` 获取。
 4. 将画框贴在完整的墙面上，右键打开设置。输入图片/GIF/MP4 直链，或点击“浏览文件”进入游戏内文件浏览器选择文件；也可以将文件完整路径粘贴到第二个输入框，再点“导入本地媒体”。点击“裁剪设置”进入预览，可拖动裁剪框或直接输入边缘百分比，然后点“完成”和“保存”。
 5. 清空图片来源并保存即可移除画面。
@@ -41,7 +41,7 @@
 
 A Fabric mod for Minecraft 1.21.1 that adds a placeable picture frame. Right-click the frame to choose a local image, animated GIF, or MP4 video, or enter a direct HTTP(S) media URL.
 
-Downloads: visit the [v1.5.8 release](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.8) and choose the matching jar: `picturewall-1.5.8.jar` for Minecraft 1.21.1 or `picturewall-1.5.8-mc1.20.1.jar` for Minecraft 1.20.1.
+Downloads: for Minecraft 1.21.1, get `picturewall-1.5.9.jar` from the [v1.5.9 release](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.9). For Minecraft 1.20.1, get `picturewall-1.5.8-mc1.20.1.jar` from the [v1.5.8 release](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.8).
 
 ## Use
 

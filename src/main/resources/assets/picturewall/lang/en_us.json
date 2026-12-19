@@ -29,6 +29,7 @@
   "picturewall.picker.invalid_path": "Invalid folder path",
   "picturewall.crop.title": "Crop Image/Video",
   "picturewall.crop.hint": "Drag the crop box or edit percentages; connected frames form one picture",
+  "picturewall.crop.panel_title": "Crop range",
   "picturewall.crop.left": "Left",
   "picturewall.crop.top": "Top",
   "picturewall.crop.right": "Right",
