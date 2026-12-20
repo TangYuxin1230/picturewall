@@ -6,8 +6,12 @@
     "SSS"
   ],
   "key": {
-    "S": "minecraft:stick",
-    "P": "minecraft:glass_pane"
+    "S": {
+      "item": "minecraft:stick"
+    },
+    "P": {
+      "item": "minecraft:glass_pane"
+    }
   },
   "result": {
     "id": "picturewall:picture_frame",
