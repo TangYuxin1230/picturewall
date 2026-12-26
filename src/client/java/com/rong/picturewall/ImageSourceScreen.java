@@ -149,6 +149,10 @@ public class ImageSourceScreen extends Screen {
 		this.crop = crop;
 	}
 
+	BlockPos getPos() {
+		return pos;
+	}
+
 	private void save() {
 		String source = sourceField.getText().trim();
 		if (!source.isEmpty() && !PictureFrameBlockEntity.isValidSource(source)) {
