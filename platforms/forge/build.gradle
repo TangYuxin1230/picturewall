@@ -9,7 +9,7 @@ plugins {
     id 'net.minecraftforge.gradle' version '[7.0.3,8)'
 }
 
-version = '1.6.0-forge'
+version = '1.7.0-forge'
 group = 'com.rong.picturewall'
 
 base {
@@ -21,6 +21,13 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
 // Include generated resources
 sourceSets.main.resources { srcDir 'src/generated/resources' }
+
+sourceSets {
+    main {
+        java.srcDir '../shared/java'
+        resources.srcDir '../../webadmin'
+    }
+}
 
 minecraft {
     mappings channel: 'official', version: '1.21.1'

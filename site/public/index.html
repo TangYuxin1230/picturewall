@@ -6,7 +6,7 @@
   <title>Picture Wall — 把你的世界变成一座画廊 | Minecraft 1.21.1 多加载器画框模组</title>
   <meta name="description" content="Picture Wall 是适用于 Minecraft 1.21.1 的多加载器画框项目：在游戏里展示自定义图片、动画 GIF 与 MP4 / HLS / DASH 视频。支持 Fabric、Forge、NeoForge 模组与 Spigot、Paper、Leaf 服务端插件。">
   <meta name="keywords" content="Minecraft,模组,画框,Picture Wall,Fabric,Forge,NeoForge,Spigot,Paper,Leaf,GIF,MP4,HLS,DASH">
-  <meta name="theme-color" content="#070a14">
+  <meta name="theme-color" content="#fdfbf8">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Picture Wall — 把你的世界变成一座画廊">
   <meta property="og:description" content="在 Minecraft 1.21.1 中展示自定义图片、动画 GIF 与视频。支持 Fabric、Forge、NeoForge 与 Spigot / Paper / Leaf。">
@@ -29,6 +29,7 @@
       <nav class="nav-links" id="navLinks" aria-label="主导航">
         <a href="#features">特性</a>
         <a href="#showcase">实机展示</a>
+        <a href="#panel">管理面板</a>
         <a href="#download">下载</a>
         <a href="#install">安装</a>
         <a href="#recipes">配方</a>
@@ -36,7 +37,7 @@
       </nav>
 
       <div class="nav-actions">
-        <span class="version-pill">v1.6.0</span>
+        <span class="version-pill">v1.7.0</span>
         <a class="btn btn-ghost btn-sm" href="https://github.com/TangYuxin1230/picturewall" target="_blank" rel="noopener">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.73.5.5 5.73.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56v-2.17c-3.2.7-3.88-1.37-3.88-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.43-2.69 5.41-5.25 5.69.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.73 18.27.5 12 .5Z"/></svg>
           GitHub
@@ -73,7 +74,7 @@
 
           <div class="hero-actions">
             <a class="btn btn-primary" href="#download">
-              下载 v1.6.0
+              下载 v1.7.0
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
             </a>
             <a class="btn btn-secondary" href="#install">查看安装教程</a>
@@ -254,13 +255,53 @@
       </div>
     </section>
 
+    <!-- Server panel -->
+    <section class="section" id="panel">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="section-kicker">SERVER PANEL</span>
+          <h2>内置服务器管理面板</h2>
+          <p>参考 OPanel 的深色控制台体验，配色与官网统一的暖琥珀主题。所有服务端版本均内置网页管理界面，端口可在配置文件中修改。</p>
+        </div>
+
+        <div class="panel-showcase reveal">
+          <div class="panel-copy">
+            <h3>在浏览器里管理画框</h3>
+            <p>服务器启动后自动开启管理网页，无需安装额外插件或端口转发工具。首次启动会生成随机访问令牌。</p>
+            <ul class="check-list">
+              <li>仪表盘总览在线玩家、画框数量、已设置画面与联动分组</li>
+              <li>搜索、筛选并在线编辑画面链接与裁剪比例</li>
+              <li>清空画面或删除画框组，修改实时同步到游戏内</li>
+              <li>支持 Fabric、Forge、NeoForge 模组与 Spigot / Paper / Leaf 插件</li>
+              <li>端口、监听地址与访问令牌均可在配置文件中修改</li>
+            </ul>
+            <div class="code-block">
+              <code>config/picturewall-web.properties</code>
+              <span>port=8765 · host=0.0.0.0 · token=自动生成</span>
+            </div>
+            <p class="recipe-hint">Spigot / Paper / Leaf 在 <code>plugins/PictureWall/config.yml</code> 的 <code>web-panel</code> 中配置，并支持 <code>/picturewall reload</code> 热重载端口。</p>
+          </div>
+          <div class="panel-shots">
+            <button class="shot-card panel-shot" type="button" data-lightbox="assets/admin-panel.jpg" data-caption="Picture Wall 服务器管理面板：仪表盘">
+              <img src="assets/admin-panel.jpg" width="1440" height="900" alt="Picture Wall 服务器管理面板仪表盘" loading="lazy">
+              <span class="shot-caption">管理面板 · 仪表盘</span>
+            </button>
+            <button class="shot-card panel-shot" type="button" data-lightbox="assets/admin-displays.jpg" data-caption="Picture Wall 服务器管理面板：画框管理">
+              <img src="assets/admin-displays.jpg" width="1440" height="900" alt="Picture Wall 服务器管理面板画框列表" loading="lazy">
+              <span class="shot-caption">管理面板 · 画框管理</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Download -->
     <section class="section" id="download">
       <div class="container">
         <div class="section-head reveal">
           <span class="section-kicker">DOWNLOAD</span>
           <h2>选择你的加载器</h2>
-          <p>当前版本 <strong>v1.6.0</strong>，支持 Minecraft 1.21.1。Minecraft 1.20.1 的 Fabric 版本仍可在旧发布页获取。</p>
+          <p>当前版本 <strong>v1.7.0</strong>，支持 Minecraft 1.21.1。Minecraft 1.20.1 的 Fabric 版本仍可在旧发布页获取。</p>
         </div>
 
         <div class="download-grid">
@@ -272,13 +313,13 @@
                 <span class="platform-sub">客户端 + 服务端模组</span>
               </div>
             </div>
-            <p class="file-name">picturewall-1.6.0.jar <span>2.0 MB</span></p>
+            <p class="file-name">picturewall-1.7.0.jar <span>2.0 MB</span></p>
             <ul class="req-list">
               <li>Minecraft 1.21.1</li>
               <li>Fabric Loader 0.16.10+</li>
               <li>Fabric API 0.110.0+1.21.1</li>
             </ul>
-            <a class="btn btn-primary btn-block" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.6.0/picturewall-1.6.0.jar">下载 Fabric 模组</a>
+            <a class="btn btn-primary btn-block" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.7.0/picturewall-1.7.0.jar">下载 Fabric 模组</a>
           </article>
 
           <article class="download-card reveal accent-orange">
@@ -289,13 +330,13 @@
                 <span class="platform-sub">客户端 + 服务端模组</span>
               </div>
             </div>
-            <p class="file-name">picturewall-forge-1.6.0-forge.jar <span>2.2 MB</span></p>
+            <p class="file-name">picturewall-forge-1.7.0-forge.jar <span>2.1 MB</span></p>
             <ul class="req-list">
               <li>Minecraft 1.21.1</li>
               <li>Forge 52.x</li>
               <li>JCodec 已内嵌，无需额外安装</li>
             </ul>
-            <a class="btn btn-primary btn-block" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.6.0/picturewall-forge-1.6.0-forge.jar">下载 Forge 模组</a>
+            <a class="btn btn-primary btn-block" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.7.0/picturewall-forge-1.7.0-forge.jar">下载 Forge 模组</a>
           </article>
 
           <article class="download-card reveal accent-cyan">
@@ -306,13 +347,13 @@
                 <span class="platform-sub">客户端 + 服务端模组</span>
               </div>
             </div>
-            <p class="file-name">picturewall-neoforge-1.6.0-neoforge.jar <span>2.2 MB</span></p>
+            <p class="file-name">picturewall-neoforge-1.7.0-neoforge.jar <span>2.1 MB</span></p>
             <ul class="req-list">
               <li>Minecraft 1.21.1</li>
               <li>NeoForge 21.1.x</li>
               <li>JCodec 已内嵌，无需额外安装</li>
             </ul>
-            <a class="btn btn-primary btn-block" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.6.0/picturewall-neoforge-1.6.0-neoforge.jar">下载 NeoForge 模组</a>
+            <a class="btn btn-primary btn-block" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.7.0/picturewall-neoforge-1.7.0-neoforge.jar">下载 NeoForge 模组</a>
           </article>
 
           <article class="download-card reveal accent-green">
@@ -323,27 +364,28 @@
                 <span class="platform-sub">服务端插件 · 客户端免装</span>
               </div>
             </div>
-            <p class="file-name">picturewall-spigot-1.6.0-spigot.jar <span>25 KB</span></p>
+            <p class="file-name">picturewall-spigot-1.7.0-spigot.jar <span>66 KB</span></p>
             <ul class="req-list">
               <li>Minecraft 1.21.1 服务端</li>
               <li>Spigot / Paper / Leaf</li>
               <li>原版客户端即可看到画面</li>
             </ul>
-            <a class="btn btn-primary btn-block" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.6.0/picturewall-spigot-1.6.0-spigot.jar">下载服务端插件</a>
+            <a class="btn btn-primary btn-block" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.7.0/picturewall-spigot-1.7.0-spigot.jar">下载服务端插件</a>
           </article>
         </div>
 
         <div class="release-notes reveal">
           <div>
-            <h3>v1.6.0 更新内容</h3>
+            <h3>v1.7.0 更新内容</h3>
             <ul>
-              <li>新增 Forge 1.21.1、NeoForge 1.21.1 模组与 Spigot / Paper / Leaf 服务端插件。</li>
-              <li>Forge / NeoForge 版本内嵌 JCodec，开箱即用。</li>
-              <li>服务端插件提供画框组持久化、命令管理与可配置限制。</li>
+              <li>所有服务端版本新增内置管理网页：仪表盘、画框搜索与在线编辑、清空 / 删除操作。</li>
+              <li>管理面板支持配置监听地址、端口与访问令牌；Spigot / Paper / Leaf 可用 <code>/picturewall reload</code> 热重载。</li>
+              <li>官网与后台管理界面升级为 OPanel 风格的暖琥珀配色。</li>
+              <li>延续 Fabric、Forge、NeoForge 与 Spigot / Paper / Leaf 多加载器支持。</li>
             </ul>
           </div>
           <div class="release-links">
-            <a class="btn btn-secondary btn-sm" href="https://github.com/TangYuxin1230/picturewall/releases/tag/v1.6.0" target="_blank" rel="noopener">Release 页面</a>
+            <a class="btn btn-secondary btn-sm" href="https://github.com/TangYuxin1230/picturewall/releases/tag/v1.7.0" target="_blank" rel="noopener">Release 页面</a>
             <a class="btn btn-secondary btn-sm" href="https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13" target="_blank" rel="noopener">MC 1.20.1 版本</a>
             <a class="btn btn-ghost btn-sm" href="https://github.com/TangYuxin1230/picturewall" target="_blank" rel="noopener">查看源码</a>
           </div>
@@ -377,7 +419,7 @@
                 </li>
                 <li>
                   <h3>放入模组</h3>
-                  <p>把 <code>picturewall-1.6.0.jar</code> 放到服务端和每个客户端的 <code>mods/</code> 文件夹。多人游戏时服务器和客户端都需要安装。</p>
+                  <p>把 <code>picturewall-1.7.0.jar</code> 放到服务端和每个客户端的 <code>mods/</code> 文件夹。多人游戏时服务器和客户端都需要安装。</p>
                 </li>
                 <li>
                   <h3>合成并放置画框</h3>
@@ -398,7 +440,7 @@
                 </li>
                 <li>
                   <h3>放入模组</h3>
-                  <p>把 <code>picturewall-forge-1.6.0-forge.jar</code> 放到服务端和每个客户端的 <code>mods/</code> 文件夹。JCodec 已内嵌，无需再安装额外依赖。</p>
+                  <p>把 <code>picturewall-forge-1.7.0-forge.jar</code> 放到服务端和每个客户端的 <code>mods/</code> 文件夹。JCodec 已内嵌，无需再安装额外依赖。</p>
                 </li>
                 <li>
                   <h3>进入游戏</h3>
@@ -415,7 +457,7 @@
                 </li>
                 <li>
                   <h3>放入模组</h3>
-                  <p>把 <code>picturewall-neoforge-1.6.0-neoforge.jar</code> 放到服务端和每个客户端的 <code>mods/</code> 文件夹。JCodec 已内嵌。</p>
+                  <p>把 <code>picturewall-neoforge-1.7.0-neoforge.jar</code> 放到服务端和每个客户端的 <code>mods/</code> 文件夹。JCodec 已内嵌。</p>
                 </li>
                 <li>
                   <h3>进入游戏</h3>
@@ -428,7 +470,7 @@
               <ol class="steps">
                 <li>
                   <h3>安装插件</h3>
-                  <p>把 <code>picturewall-spigot-1.6.0-spigot.jar</code> 放入 Spigot / Paper / Leaf 1.21.1 服务端的 <code>plugins/</code> 文件夹并重启服务器。客户端无需安装任何模组。</p>
+                  <p>把 <code>picturewall-spigot-1.7.0-spigot.jar</code> 放入 Spigot / Paper / Leaf 1.21.1 服务端的 <code>plugins/</code> 文件夹并重启服务器。客户端无需安装任何模组。</p>
                 </li>
                 <li>
                   <h3>放置展示框并设置图片</h3>
@@ -450,6 +492,7 @@
                     <span>重新读取 config.yml</span>
                   </div>
                   <p>限制项由 <code>plugins/PictureWall/config.yml</code> 控制，画框组保存在 <code>displays.yml</code>，重启后自动恢复。插件模式使用地图渲染，支持静态图片与 GIF；视频与本地导入请使用模组版本。</p>
+                  <p>插件内置网页管理面板，默认端口 <code>8765</code>，可在 <code>config.yml</code> 的 <code>web-panel</code> 中修改端口、监听地址与访问令牌，执行 <code>/picturewall reload</code> 即可热重载。</p>
                 </li>
               </ol>
             </article>
@@ -544,8 +587,13 @@
           </details>
 
           <details class="faq-item reveal">
+            <summary>管理网页怎么打开？端口在哪里修改？</summary>
+            <p>服务器启动后控制台会输出管理面板地址（默认 <code>http://服务器IP:8765</code>）。首次启动会在 <code>config/picturewall-web.properties</code>（Fabric / Forge / NeoForge）或 <code>plugins/PictureWall/config.yml</code>（Spigot / Paper / Leaf）中生成访问令牌。修改 <code>port</code> 与 <code>host</code> 后重启服务器即可生效；Spigot / Paper / Leaf 可执行 <code>/picturewall reload</code> 热重载端口。如果只希望本机访问，请把 <code>host</code> 设为 <code>127.0.0.1</code>，不要将管理端口直接暴露到公网。</p>
+          </details>
+
+          <details class="faq-item reveal">
             <summary>支持 Minecraft 1.20.1 或手机版（Bedrock）吗？</summary>
-            <p>当前 1.6.0 面向 Minecraft 1.21.1。Minecraft 1.20.1 的 Fabric 版本在 <a href="https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13" target="_blank" rel="noopener">v1.5.13 发布页</a> 提供。手机版 Bedrock 不在支持范围内。</p>
+            <p>当前 1.7.0 面向 Minecraft 1.21.1。Minecraft 1.20.1 的 Fabric 版本在 <a href="https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13" target="_blank" rel="noopener">v1.5.13 发布页</a> 提供。手机版 Bedrock 不在支持范围内。</p>
           </details>
         </div>
       </div>
@@ -557,7 +605,7 @@
         <div class="cta-card reveal">
           <div class="cta-glow" aria-hidden="true"></div>
           <h2>准备好装饰你的世界了吗？</h2>
-          <p>下载 Picture Wall 1.6.0，把你的建筑、基地和展示墙变成专属画廊。</p>
+          <p>下载 Picture Wall 1.7.0，把你的建筑、基地和展示墙变成专属画廊。</p>
           <div class="hero-actions center">
             <a class="btn btn-primary" href="#download">立即下载</a>
             <a class="btn btn-secondary" href="https://github.com/TangYuxin1230/picturewall" target="_blank" rel="noopener">在 GitHub 查看项目</a>
@@ -596,7 +644,7 @@
       </div>
     </div>
     <div class="container footer-bottom">
-      <span>Picture Wall v1.6.0</span>
+      <span>Picture Wall v1.7.0</span>
       <span class="footer-dot">·</span>
       <span>Made for Minecraft 1.21.1</span>
     </div>

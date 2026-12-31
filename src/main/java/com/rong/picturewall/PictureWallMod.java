@@ -55,6 +55,7 @@ public class PictureWallMod implements ModInitializer {
 			context.server().execute(() -> updateFrame(
 					context.player(), payload.pos(), payload.source(), payload.crop()));
 		});
+		PictureWallWebAdmin.register();
 	}
 
 	private static void updateFrame(ServerPlayerEntity player, BlockPos pos, String source, ImageCrop crop) {

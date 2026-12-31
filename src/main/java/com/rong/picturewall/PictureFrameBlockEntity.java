@@ -9,14 +9,29 @@ import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.Nullable;
 
 import java.net.URI;
+import java.util.Collection;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class PictureFrameBlockEntity extends BlockEntity {
+	private static final Set<PictureFrameBlockEntity> LOADED_FRAMES = ConcurrentHashMap.newKeySet();
 	private String source = "";
 	private ImageCrop crop = ImageCrop.NONE;
 	private String linkGroup = "";
 
 	public PictureFrameBlockEntity(BlockPos pos, BlockState state) {
 		super(PictureWallMod.PICTURE_FRAME_ENTITY, pos, state);
+		LOADED_FRAMES.add(this);
+	}
+
+	public static Collection<PictureFrameBlockEntity> loadedFrames() {
+		return LOADED_FRAMES;
+	}
+
+	@Override
+	public void markRemoved() {
+		LOADED_FRAMES.remove(this);
+		super.markRemoved();
 	}
 
 	public String getSource() {

@@ -1,7 +1,10 @@
 package com.rong.picturewall;
 
 import java.net.URI;
+import java.util.Collection;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup.Provider;
 import net.minecraft.nbt.CompoundTag;
@@ -11,12 +14,24 @@ import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
 public class PictureFrameBlockEntity extends BlockEntity {
+   private static final Set<PictureFrameBlockEntity> LOADED_FRAMES = ConcurrentHashMap.newKeySet();
    private String source = "";
    private ImageCrop crop = ImageCrop.NONE;
    private String linkGroup = "";
 
    public PictureFrameBlockEntity(BlockPos pos, BlockState state) {
       super(PictureWallMod.PICTURE_FRAME_ENTITY.get(), pos, state);
+      LOADED_FRAMES.add(this);
+   }
+
+   public static Collection<PictureFrameBlockEntity> loadedFrames() {
+      return LOADED_FRAMES;
+   }
+
+   @Override
+   public void setRemoved() {
+      LOADED_FRAMES.remove(this);
+      super.setRemoved();
    }
 
    public String getSource() {

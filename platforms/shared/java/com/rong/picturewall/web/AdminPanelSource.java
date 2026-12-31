@@ -1,0 +1,31 @@
+package com.rong.picturewall.web;
+
+public interface AdminPanelSource {
+  AdminSnapshot snapshot();
+
+  Result updateDisplay(String id, String source, int left, int top, int right, int bottom);
+
+  Result removeDisplay(String id);
+
+  default Result reload() {
+    return Result.error("当前平台不支持在网页中重载配置");
+  }
+
+  final class Result {
+    public final boolean ok;
+    public final String message;
+
+    private Result(boolean ok, String message) {
+      this.ok = ok;
+      this.message = message;
+    }
+
+    public static Result ok(String message) {
+      return new Result(true, message);
+    }
+
+    public static Result error(String message) {
+      return new Result(false, message);
+    }
+  }
+}

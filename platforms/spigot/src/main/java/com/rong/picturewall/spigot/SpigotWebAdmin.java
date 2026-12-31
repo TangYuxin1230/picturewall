@@ -1,0 +1,234 @@
+package com.rong.picturewall.spigot;
+
+import com.rong.picturewall.web.AdminDisplay;
+import com.rong.picturewall.web.AdminPanelSource;
+import com.rong.picturewall.web.AdminSnapshot;
+import com.rong.picturewall.web.AdminWebServer;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.logging.Logger;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.World;
+import org.bukkit.entity.Player;
+
+final class SpigotWebAdmin {
+   private static final Logger WEB_LOG = Logger.getLogger("picturewall-web");
+   private static final String VERSION = "1.7.0";
+   private static final String PLATFORM = "Spigot / Paper / Leaf";
+   private final PictureWallPlugin plugin;
+   private AdminWebServer server;
+
+   SpigotWebAdmin(PictureWallPlugin plugin) {
+      this.plugin = plugin;
+   }
+
+   boolean start() {
+      AdminWebServer created = new AdminWebServer(
+         this.plugin.getWebPanelHost(),
+         this.plugin.getWebPanelPort(),
+         this.plugin.getWebPanelToken(),
+         VERSION,
+         new Source(),
+         WEB_LOG
+      );
+      if (!created.start()) {
+         return false;
+      }
+      this.server = created;
+      return true;
+   }
+
+   void stop() {
+      if (this.server != null) {
+         this.server.stop();
+         this.server = null;
+      }
+   }
+
+   String displayHost() {
+      return this.server == null ? "127.0.0.1" : this.server.displayHost();
+   }
+
+   private <T> T callOnMain(Callable<T> task) {
+      if (Bukkit.isPrimaryThread()) {
+         try {
+            return task.call();
+         } catch (Exception exception) {
+            throw new IllegalStateException(exception.getMessage() == null ? "服务器内部错误" : exception.getMessage(), exception);
+         }
+      }
+      Future<T> future = Bukkit.getScheduler().callSyncMethod(this.plugin, task);
+      try {
+         return future.get(8, TimeUnit.SECONDS);
+      } catch (InterruptedException exception) {
+         Thread.currentThread().interrupt();
+         throw new IllegalStateException("操作被中断", exception);
+      } catch (TimeoutException exception) {
+         throw new IllegalStateException("服务器响应超时", exception);
+      } catch (ExecutionException exception) {
+         Throwable cause = exception.getCause();
+         String message = cause == null || cause.getMessage() == null ? "服务器内部错误" : cause.getMessage();
+         throw new IllegalStateException(message, cause);
+      }
+   }
+
+   private final class Source implements AdminPanelSource {
+      @Override
+      public AdminSnapshot snapshot() {
+         return SpigotWebAdmin.this.callOnMain(() -> {
+            List<AdminDisplay> displays = new ArrayList<>();
+            int frameCount = 0;
+            for (PictureDisplay display : SpigotWebAdmin.this.plugin.getDisplays().values()) {
+               Location origin = display.getOrigin();
+               World world = origin.getWorld();
+               int frames = display.getFrames().size();
+               frameCount += frames;
+               displays.add(
+                  new AdminDisplay(
+                     display.getId().toString(),
+                     "map",
+                     world == null ? "unknown" : world.getName(),
+                     origin.getBlockX(),
+                     origin.getBlockY(),
+                     origin.getBlockZ(),
+                     display.getSource(),
+                     0,
+                     0,
+                     0,
+                     0,
+                     display.getColumns(),
+                     display.getRows(),
+                     frames,
+                     ""
+                  )
+               );
+            }
+            displays.sort(
+               Comparator.comparing((AdminDisplay display) -> display.world)
+                  .thenComparingInt(display -> display.x)
+                  .thenComparingInt(display -> display.y)
+                  .thenComparingInt(display -> display.z)
+            );
+            List<String> players = new ArrayList<>();
+            for (Player player : Bukkit.getOnlinePlayers()) {
+               players.add(player.getName());
+            }
+            long uptime = Math.max(0L, (System.currentTimeMillis() - SpigotWebAdmin.this.plugin.getStartedAt()) / 1000L);
+            String bukkitVersion = Bukkit.getBukkitVersion();
+            String minecraftVersion = bukkitVersion == null ? "1.21.1" : bukkitVersion.split("-")[0];
+            String serverName = Bukkit.getServer() == null ? "Minecraft Server" : Bukkit.getServer().getName();
+            return new AdminSnapshot(
+               serverName == null || serverName.isBlank() ? "Minecraft Server" : serverName,
+               PLATFORM,
+               VERSION,
+               minecraftVersion,
+               new File(SpigotWebAdmin.this.plugin.getDataFolder(), "config.yml").getAbsolutePath(),
+               SpigotWebAdmin.this.plugin.getWebPanelHost(),
+               SpigotWebAdmin.this.plugin.getWebPanelPort(),
+               players.size(),
+               Bukkit.getMaxPlayers(),
+               frameCount,
+               0,
+               uptime,
+               true,
+               players,
+               displays
+            );
+         });
+      }
+
+      @Override
+      public Result updateDisplay(String id, String source, int left, int top, int right, int bottom) {
+         UUID displayId;
+         try {
+            displayId = UUID.fromString(id);
+         } catch (IllegalArgumentException exception) {
+            return Result.error("无效的画框组 ID");
+         }
+         PictureDisplay display = SpigotWebAdmin.this.plugin.getDisplays().get(displayId);
+         if (display == null) {
+            return Result.error("找不到该画框组，可能已被移除");
+         }
+         String trimmed = source == null ? "" : source.trim();
+         if (trimmed.isEmpty()) {
+            return Result.error("请填写图片网址；如需移除画框组请使用删除操作");
+         }
+         ImageMedia media;
+         try {
+            media = ImageMedia.load(
+               trimmed,
+               SpigotWebAdmin.this.plugin.getMaxDownloadBytes(),
+               SpigotWebAdmin.this.plugin.getMaxFrames(),
+               SpigotWebAdmin.this.plugin.getAllowedSchemes()
+            );
+         } catch (IOException | RuntimeException exception) {
+            String message = exception.getMessage() == null ? "未知错误" : exception.getMessage();
+            return Result.error("加载图片失败: " + message);
+         }
+         List<byte[][]> tiles;
+         try {
+            tiles = media.toTiles(display.getColumns(), display.getRows(), SpigotWebAdmin.this.plugin.getMaxTotalMaps());
+         } catch (IOException | RuntimeException exception) {
+            String message = exception.getMessage() == null ? "未知错误" : exception.getMessage();
+            return Result.error("处理图片失败: " + message);
+         }
+         try {
+            SpigotWebAdmin.this.callOnMain(() -> {
+               display.replaceContent(trimmed, tiles);
+               SpigotWebAdmin.this.plugin.saveDisplays();
+               return null;
+            });
+         } catch (RuntimeException exception) {
+            return Result.error("应用图片失败: " + exception.getMessage());
+         }
+         return Result.ok("画面已更新（" + display.getColumns() + "×" + display.getRows() + "）");
+      }
+
+      @Override
+      public Result removeDisplay(String id) {
+         UUID displayId;
+         try {
+            displayId = UUID.fromString(id);
+         } catch (IllegalArgumentException exception) {
+            return Result.error("无效的画框组 ID");
+         }
+         try {
+            Boolean removed = SpigotWebAdmin.this.callOnMain(() -> {
+               PictureDisplay display = SpigotWebAdmin.this.plugin.getDisplays().get(displayId);
+               if (display == null) {
+                  return Boolean.FALSE;
+               }
+               SpigotWebAdmin.this.plugin.removeDisplay(display, null);
+               SpigotWebAdmin.this.plugin.saveDisplays();
+               return Boolean.TRUE;
+            });
+            return Boolean.TRUE.equals(removed) ? Result.ok("已删除画框组") : Result.error("找不到该画框组，可能已被移除");
+         } catch (RuntimeException exception) {
+            return Result.error("删除失败: " + exception.getMessage());
+         }
+      }
+
+      @Override
+      public Result reload() {
+         try {
+            SpigotWebAdmin.this.callOnMain(() -> {
+               SpigotWebAdmin.this.plugin.reloadSettings();
+               return null;
+            });
+            return Result.ok("配置已重新加载；端口与令牌修改请使用 /picturewall reload 或重启服务器生效");
+         } catch (RuntimeException exception) {
+            return Result.error("重载失败: " + exception.getMessage());
+         }
+      }
+   }
+}

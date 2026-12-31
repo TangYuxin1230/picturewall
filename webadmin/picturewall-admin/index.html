@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Picture Wall 管理面板</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div class="login-gate" id="loginGate" hidden>
+    <div class="login-card">
+      <div class="login-brand">
+        <span class="logo-mark">
+          <svg viewBox="0 0 32 32" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="24" height="22" rx="4"/><path d="m8 23 7-7 4 4 3-3 4 4"/><circle cx="21" cy="12" r="2" fill="currentColor" stroke="none"/></svg>
+        </span>
+        <div>
+          <strong>Picture Wall</strong>
+          <small>SERVER ADMIN PANEL</small>
+        </div>
+      </div>
+      <h1>登录管理面板</h1>
+      <p class="login-desc">输入服务器配置中的访问令牌，在浏览器中管理画框画面。</p>
+      <form id="loginForm" class="login-form">
+        <label for="tokenInput">访问令牌</label>
+        <input id="tokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴 admin token" required>
+        <button class="btn btn-primary btn-block" type="submit" id="loginSubmit">进入面板</button>
+        <p class="login-error" id="loginError" hidden></p>
+      </form>
+      <div class="login-hint">
+        令牌位置：<code>config/picturewall-web.properties</code>（Fabric / Forge / NeoForge）或 <code>plugins/PictureWall/config.yml</code>（Spigot / Paper / Leaf）中的 <code>token</code> 字段。
+      </div>
+    </div>
+  </div>
+
+  <div class="app" id="app">
+    <aside class="sidebar" id="sidebar">
+      <a class="side-brand" href="#/dashboard">
+        <span class="logo-mark">
+          <svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="24" height="22" rx="4"/><path d="m8 23 7-7 4 4 3-3 4 4"/><circle cx="21" cy="12" r="2" fill="currentColor" stroke="none"/></svg>
+        </span>
+        <span class="side-brand-text"><strong>Picture Wall</strong><small>SERVER PANEL</small></span>
+      </a>
+
+      <nav class="side-nav" id="sideNav">
+        <span class="nav-label">服务器</span>
+        <a class="nav-item" href="#/dashboard" data-route="dashboard">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>仪表盘</span>
+        </a>
+        <span class="nav-label">管理</span>
+        <a class="nav-item" href="#/displays" data-route="displays">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+          <span>画框管理</span>
+          <span class="nav-badge" id="navDisplayCount">0</span>
+        </a>
+        <span class="nav-label">系统</span>
+        <a class="nav-item" href="#/settings" data-route="settings">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.05-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.14.37.4.68.74.9H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.1Z"/></svg>
+          <span>设置</span>
+        </a>
+      </nav>
+
+      <div class="side-footer">
+        <div class="side-status"><span class="status-dot" id="sideStatusDot"></span><span id="sideStatusText">连接中…</span></div>
+        <div class="side-meta">Picture Wall <span id="sideVersion">v1.7.0</span></div>
+        <div class="side-links">
+          <a href="https://github.com/TangYuxin1230/picturewall" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://picturewall.t20111230.workers.dev" target="_blank" rel="noopener">官网</a>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="切换导航">☰</button>
+          <div>
+            <div class="breadcrumb" id="breadcrumb">服务器 / 仪表盘</div>
+            <div class="page-title" id="pageTitle">仪表盘</div>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <span class="pill" id="platformPill">Picture Wall</span>
+          <button class="icon-btn" id="refreshBtn" type="button" title="刷新数据" aria-label="刷新数据">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+          </button>
+          <button class="btn btn-subtle btn-sm" id="logoutBtn" type="button">退出</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <section class="page" id="page-dashboard">
+          <div class="stat-grid">
+            <div class="stat-card">
+              <div class="stat-icon stat-icon-orange">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              </div>
+              <div class="stat-body">
+                <span class="stat-label">在线玩家</span>
+                <strong class="stat-value" id="statPlayers">0</strong>
+                <span class="stat-sub" id="statPlayersSub">/ 0 最大</span>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon stat-icon-amber">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+              </div>
+              <div class="stat-body">
+                <span class="stat-label">画框数量</span>
+                <strong class="stat-value" id="statFrames">0</strong>
+                <span class="stat-sub" id="statFramesSub">已加载</span>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon stat-icon-brown">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/><circle cx="12" cy="12" r="3"/></svg>
+              </div>
+              <div class="stat-body">
+                <span class="stat-label">已设置画面</span>
+                <strong class="stat-value" id="statImages">0</strong>
+                <span class="stat-sub" id="statImagesSub">正在展示</span>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon stat-icon-gold">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+              </div>
+              <div class="stat-body">
+                <span class="stat-label">联动分组</span>
+                <strong class="stat-value" id="statGroups">0</strong>
+                <span class="stat-sub">同步画面</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <section class="card">
+              <header class="card-head">
+                <h2>服务器信息</h2>
+                <span class="pill pill-soft">v<span id="serverVersion">1.7.0</span></span>
+              </header>
+              <div class="info-list" id="serverInfo"></div>
+            </section>
+            <section class="card">
+              <header class="card-head">
+                <h2>在线玩家</h2>
+                <span class="head-note" id="playerCountNote"></span>
+              </header>
+              <div class="player-list" id="playerList"></div>
+            </section>
+          </div>
+
+          <section class="card">
+            <header class="card-head">
+              <h2>画框概览</h2>
+              <a class="head-link" href="#/displays">管理全部 →</a>
+            </header>
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr><th>位置</th><th>类型</th><th>画面来源</th><th>状态</th><th class="col-actions">操作</th></tr>
+                </thead>
+                <tbody id="recentDisplays"></tbody>
+              </table>
+            </div>
+            <div class="empty-state small" id="recentEmpty" hidden>
+              <p>还没有画框，进入游戏放置并设置一个自定义画框吧。</p>
+            </div>
+          </section>
+        </section>
+
+        <section class="page" id="page-displays" hidden>
+          <div class="toolbar">
+            <div class="search-box">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+              <input id="searchInput" type="search" placeholder="搜索坐标、世界或图片网址…" autocomplete="off">
+            </div>
+            <select id="filterSelect" class="select" aria-label="筛选画框">
+              <option value="all">全部画框</option>
+              <option value="with-image">已设置画面</option>
+              <option value="empty">空画框</option>
+            </select>
+            <button class="btn btn-primary btn-sm" id="refreshDisplays" type="button">刷新</button>
+          </div>
+
+          <section class="card">
+            <header class="card-head">
+              <h2>画框列表</h2>
+              <span class="head-note" id="displayCountNote"></span>
+            </header>
+            <div class="table-wrap">
+              <table class="table displays-table">
+                <thead>
+                  <tr><th>位置</th><th>类型</th><th>画面来源</th><th>尺寸 / 状态</th><th class="col-actions">操作</th></tr>
+                </thead>
+                <tbody id="displayRows"></tbody>
+              </table>
+            </div>
+            <div class="empty-state" id="displaysEmpty" hidden>
+              <div class="empty-icon">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+              </div>
+              <h3>没有匹配的画框</h3>
+              <p id="displaysEmptyText">在游戏中放置自定义画框并设置图片后，它会自动出现在这里。</p>
+            </div>
+          </section>
+        </section>
+
+        <section class="page" id="page-settings" hidden>
+          <div class="grid-2">
+            <section class="card">
+              <header class="card-head">
+                <h2>管理面板</h2>
+                <span class="pill pill-soft">HTTP</span>
+              </header>
+              <div class="info-list" id="panelInfo"></div>
+              <div class="callout">
+                <strong>修改端口 / 监听地址</strong>
+                <p id="portHelp">编辑配置文件中的 <code>port</code> 与 <code>host</code> 字段，然后重启服务器生效。Spigot / Paper / Leaf 可修改后执行 <code>/picturewall reload</code> 热重载。</p>
+              </div>
+              <div class="callout callout-warn">
+                <strong>安全提示</strong>
+                <p>管理面板会暴露服务器画框数据与修改权限，请勿将端口直接开放到公网，或在公网访问时使用反向代理与 HTTPS，并妥善保管访问令牌。</p>
+              </div>
+            </section>
+
+            <section class="card">
+              <header class="card-head">
+                <h2>关于 Picture Wall</h2>
+              </header>
+              <div class="about-card">
+                <div class="about-brand">
+                  <span class="logo-mark large">
+                    <svg viewBox="0 0 32 32" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="24" height="22" rx="4"/><path d="m8 23 7-7 4 4 3-3 4 4"/><circle cx="21" cy="12" r="2" fill="currentColor" stroke="none"/></svg>
+                  </span>
+                  <div>
+                    <strong>Picture Wall</strong>
+                    <p>在 Minecraft 中展示自定义图片、GIF 与视频的多加载器画框项目。</p>
+                  </div>
+                </div>
+                <div class="about-links">
+                  <a class="btn btn-subtle btn-sm" href="https://github.com/TangYuxin1230/picturewall" target="_blank" rel="noopener">GitHub 仓库</a>
+                  <a class="btn btn-subtle btn-sm" href="https://picturewall.t20111230.workers.dev" target="_blank" rel="noopener">项目官网</a>
+                  <a class="btn btn-subtle btn-sm" href="https://github.com/TangYuxin1230/picturewall/releases" target="_blank" rel="noopener">发布版本</a>
+                </div>
+              </div>
+              <div class="info-list" id="aboutInfo"></div>
+            </section>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div class="modal" id="editModal" hidden>
+    <div class="modal-backdrop" data-close-modal></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="editTitle">
+      <header class="modal-head">
+        <div>
+          <span class="modal-eyebrow" id="editSubtitle">画框</span>
+          <h2 id="editTitle">编辑画面</h2>
+        </div>
+        <button class="icon-btn" type="button" data-close-modal aria-label="关闭">×</button>
+      </header>
+      <form id="editForm" class="form">
+        <input type="hidden" id="editId">
+        <label class="field">
+          <span>图片 / GIF / MP4 直链</span>
+          <input id="editSource" type="text" maxlength="2048" placeholder="https://example.com/image.png" spellcheck="false" autocomplete="off">
+        </label>
+        <p class="field-hint">支持 HTTP(S) 图片、GIF、MP4、HLS / DASH 清单，或已导入的 <code>local:文件名</code>。留空保存会清空画面。</p>
+        <div class="crop-grid" id="cropGrid">
+          <label class="field"><span>左 %</span><input id="editLeft" type="number" min="0" max="100" value="0"></label>
+          <label class="field"><span>上 %</span><input id="editTop" type="number" min="0" max="100" value="0"></label>
+          <label class="field"><span>右 %</span><input id="editRight" type="number" min="0" max="100" value="0"></label>
+          <label class="field"><span>下 %</span><input id="editBottom" type="number" min="0" max="100" value="0"></label>
+        </div>
+        <p class="field-hint" id="cropHint">裁剪值为画面边缘的百分比，0 表示不裁剪。</p>
+        <footer class="modal-actions">
+          <button class="btn btn-subtle" type="button" data-close-modal>取消</button>
+          <button class="btn btn-primary" type="submit" id="editSubmit">保存修改</button>
+        </footer>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal" id="confirmModal" hidden>
+    <div class="modal-backdrop" data-close-confirm></div>
+    <div class="modal-card small" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+      <header class="modal-head">
+        <div>
+          <span class="modal-eyebrow">确认操作</span>
+          <h2 id="confirmTitle">确认</h2>
+        </div>
+        <button class="icon-btn" type="button" data-close-confirm aria-label="关闭">×</button>
+      </header>
+      <p class="confirm-text" id="confirmText"></p>
+      <footer class="modal-actions">
+        <button class="btn btn-subtle" type="button" data-close-confirm>取消</button>
+        <button class="btn btn-danger" type="button" id="confirmAction">确认</button>
+      </footer>
+    </div>
+  </div>
+
+  <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
+  <script src="/app.js" defer></script>
+</body>
+</html>

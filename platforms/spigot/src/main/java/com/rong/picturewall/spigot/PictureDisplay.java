@@ -22,7 +22,7 @@ final class PictureDisplay {
    private final BlockFace facing;
    private final int columns;
    private final int rows;
-   private final String source;
+   private String source;
    private final List<ItemFrame> frames;
    private final List<ItemStack[]> animationItems;
    private BukkitRunnable task;
@@ -53,13 +53,19 @@ final class PictureDisplay {
       if (world == null) {
          throw new IllegalStateException("Display world is not loaded");
       }
+      this.animationItems.addAll(this.buildAnimationItems(world, animationTiles));
+   }
+
+   private List<ItemStack[]> buildAnimationItems(World world, List<byte[][]> animationTiles) {
+      List<ItemStack[]> items = new ArrayList<>(animationTiles.size());
       for (byte[][] tiles : animationTiles) {
-         ItemStack[] items = new ItemStack[tiles.length];
+         ItemStack[] frameItems = new ItemStack[tiles.length];
          for (int tile = 0; tile < tiles.length; tile++) {
-            items[tile] = createMapItem(world, tiles[tile]);
+            frameItems[tile] = createMapItem(world, tiles[tile]);
          }
-         this.animationItems.add(items);
+         items.add(frameItems);
       }
+      return items;
    }
 
    private static ItemStack createMapItem(World world, byte[] pixels) {
@@ -113,12 +119,31 @@ final class PictureDisplay {
       }
    }
 
-   void stop() {
-      this.removed = true;
+   void replaceContent(String newSource, List<byte[][]> animationTiles) {
+      World world = this.origin.getWorld();
+      if (world == null) {
+         throw new IllegalStateException("Display world is not loaded");
+      }
+      List<ItemStack[]> newItems = this.buildAnimationItems(world, animationTiles);
+      this.cancelTask();
+      this.source = newSource;
+      this.animationItems.clear();
+      this.animationItems.addAll(newItems);
+      this.animationIndex = 0;
+      this.removed = false;
+      this.start();
+   }
+
+   private void cancelTask() {
       if (this.task != null) {
          this.task.cancel();
          this.task = null;
       }
+   }
+
+   void stop() {
+      this.removed = true;
+      this.cancelTask();
    }
 
    void removeFrames() {

@@ -31,20 +31,32 @@ public final class PictureWallPlugin extends JavaPlugin {
    private int maxTotalMaps = 512;
    private int animationTickInterval = 2;
    private List<String> allowedSchemes = List.of("http", "https");
+   private boolean webPanelEnabled = true;
+   private String webPanelHost = "0.0.0.0";
+   private int webPanelPort = 8765;
+   private String webPanelToken = "";
+   private long startedAt;
+   private SpigotWebAdmin webAdmin;
 
    @Override
    public void onEnable() {
+      this.startedAt = System.currentTimeMillis();
       this.saveDefaultConfig();
       this.reloadSettings();
       PictureWallCommand command = new PictureWallCommand(this);
       if (this.getCommand("picturewall") != null) {
          this.getCommand("picturewall").setExecutor(command);
       }
+      this.restartWebPanel();
       Bukkit.getScheduler().runTaskLater(this, this::restoreDisplays, 20L);
    }
 
    @Override
    public void onDisable() {
+      if (this.webAdmin != null) {
+         this.webAdmin.stop();
+         this.webAdmin = null;
+      }
       this.saveDisplays();
       for (PictureDisplay display : this.displays.values()) {
          display.stop();
@@ -63,6 +75,47 @@ public final class PictureWallPlugin extends JavaPlugin {
       this.animationTickInterval = Math.max(1, this.getConfig().getInt("animation-tick-interval", 2));
       List<String> schemes = this.getConfig().getStringList("allowed-schemes");
       this.allowedSchemes = schemes.isEmpty() ? List.of("http", "https") : schemes.stream().map(String::toLowerCase).toList();
+
+      this.webPanelEnabled = this.getConfig().getBoolean("web-panel.enabled", true);
+      String configuredHost = this.getConfig().getString("web-panel.host", "0.0.0.0");
+      this.webPanelHost = configuredHost == null || configuredHost.isBlank() ? "0.0.0.0" : configuredHost.trim();
+      int configuredPort = this.getConfig().getInt("web-panel.port", 8765);
+      if (configuredPort < 1 || configuredPort > 65535) {
+         configuredPort = 8765;
+      }
+      this.webPanelPort = configuredPort;
+      String token = this.getConfig().getString("web-panel.token", "");
+      if (token == null || token.isBlank()) {
+         token = com.rong.picturewall.web.AdminConfig.randomToken();
+         this.getConfig().set("web-panel.token", token);
+         this.saveConfig();
+      }
+      this.webPanelToken = token.trim();
+   }
+
+   void reloadAll() {
+      this.reloadSettings();
+      this.restartWebPanel();
+   }
+
+   private void restartWebPanel() {
+      if (this.webAdmin != null) {
+         this.webAdmin.stop();
+         this.webAdmin = null;
+      }
+      if (!this.webPanelEnabled) {
+         this.getLogger().info("PictureWall web panel is disabled in config.yml");
+         return;
+      }
+      SpigotWebAdmin admin = new SpigotWebAdmin(this);
+      if (admin.start()) {
+         this.webAdmin = admin;
+         this.getLogger().info(
+            "PictureWall web panel started: http://" + admin.displayHost() + ":" + this.webPanelPort + " (token in config.yml)"
+         );
+      } else {
+         this.getLogger().warning("PictureWall web panel failed to start on port " + this.webPanelPort);
+      }
    }
 
    int getMaxColumns() {
@@ -79,6 +132,34 @@ public final class PictureWallPlugin extends JavaPlugin {
 
    int getAnimationTickInterval() {
       return this.animationTickInterval;
+   }
+
+   int getMaxDownloadBytes() {
+      return this.maxDownloadBytes;
+   }
+
+   int getMaxTotalMaps() {
+      return this.maxTotalMaps;
+   }
+
+   List<String> getAllowedSchemes() {
+      return this.allowedSchemes;
+   }
+
+   long getStartedAt() {
+      return this.startedAt;
+   }
+
+   String getWebPanelHost() {
+      return this.webPanelHost;
+   }
+
+   int getWebPanelPort() {
+      return this.webPanelPort;
+   }
+
+   String getWebPanelToken() {
+      return this.webPanelToken;
    }
 
    Map<UUID, PictureDisplay> getDisplays() {
@@ -295,7 +376,7 @@ public final class PictureWallPlugin extends JavaPlugin {
       return new File(this.getDataFolder(), "displays.yml");
    }
 
-   private void saveDisplays() {
+   void saveDisplays() {
       YamlConfiguration yaml = new YamlConfiguration();
       for (PictureDisplay display : this.displays.values()) {
          Location origin = display.getOrigin();

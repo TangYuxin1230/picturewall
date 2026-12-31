@@ -40,7 +40,7 @@ final class PictureWallCommand implements CommandExecutor {
                player.sendMessage("§cYou do not have permission to reload PictureWall");
                return true;
             }
-            this.plugin.reloadSettings();
+            this.plugin.reloadAll();
             player.sendMessage("§aPictureWall configuration reloaded");
          }
          default -> player.sendMessage("§cUnknown subcommand. Usage: /picturewall <set|remove|list|reload>");

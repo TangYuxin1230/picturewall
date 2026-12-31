@@ -4,7 +4,7 @@
 
 官网：<https://picturewall.t20111230.workers.dev>（源码位于 `site/`，使用 Cloudflare Workers 静态资源部署）。
 
-下载：Minecraft 1.21.1 请前往 [v1.6.0 发布页](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.6.0) 下载对应加载器的 JAR：`picturewall-1.6.0.jar`（Fabric）、`picturewall-forge-1.6.0-forge.jar`（Forge）、`picturewall-neoforge-1.6.0-neoforge.jar`（NeoForge）、`picturewall-spigot-1.6.0-spigot.jar`（Spigot/Paper/Leaf）。Minecraft 1.20.1 Fabric 版本请前往 [v1.5.13 发布页](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13) 下载 `picturewall-1.5.13-mc1.20.1.jar`。
+下载：Minecraft 1.21.1 请前往 [v1.7.0 发布页](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.7.0) 下载对应加载器的 JAR：`picturewall-1.7.0.jar`（Fabric）、`picturewall-forge-1.7.0-forge.jar`（Forge）、`picturewall-neoforge-1.7.0-neoforge.jar`（NeoForge）、`picturewall-spigot-1.7.0-spigot.jar`（Spigot/Paper/Leaf）。Minecraft 1.20.1 Fabric 版本请前往 [v1.5.13 发布页](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13) 下载 `picturewall-1.5.13-mc1.20.1.jar`。
 
 ## 合成配方
 
@@ -17,10 +17,10 @@
 
 ## 支持的加载器
 
-- **Fabric**：将 `picturewall-1.6.0.jar` 放入服务端和客户端的 `mods` 文件夹，并安装 Fabric Loader 0.16.10+ 与 Fabric API 0.110.0+1.21.1。
-- **Forge**：将 `picturewall-forge-1.6.0-forge.jar` 放入服务端和客户端的 `mods` 文件夹，需要 Forge 1.21.1（52.x）。JCodec 已内嵌。
-- **NeoForge**：将 `picturewall-neoforge-1.6.0-neoforge.jar` 放入服务端和客户端的 `mods` 文件夹，需要 NeoForge 1.21.1（21.1.x）。JCodec 已内嵌。
-- **Spigot / Paper / Leaf**：将 `picturewall-spigot-1.6.0-spigot.jar` 放入服务端的 `plugins` 文件夹，无需客户端安装模组。插件使用原版物品展示框与地图渲染，原版客户端以及 Fabric/Forge/NeoForge 客户端都能直接看到画面。
+- **Fabric**：将 `picturewall-1.7.0.jar` 放入服务端和客户端的 `mods` 文件夹，并安装 Fabric Loader 0.16.10+ 与 Fabric API 0.110.0+1.21.1。
+- **Forge**：将 `picturewall-forge-1.7.0-forge.jar` 放入服务端和客户端的 `mods` 文件夹，需要 Forge 1.21.1（52.x）。JCodec 已内嵌。
+- **NeoForge**：将 `picturewall-neoforge-1.7.0-neoforge.jar` 放入服务端和客户端的 `mods` 文件夹，需要 NeoForge 1.21.1（21.1.x）。JCodec 已内嵌。
+- **Spigot / Paper / Leaf**：将 `picturewall-spigot-1.7.0-spigot.jar` 放入服务端的 `plugins` 文件夹，无需客户端安装模组。插件使用原版物品展示框与地图渲染，原版客户端以及 Fabric/Forge/NeoForge 客户端都能直接看到画面。
 - **客户端加载器**：Fabric、Forge、NeoForge 服务端请使用对应加载器的客户端模组；Spigot/Paper/Leaf 服务端使用服务端插件渲染，不依赖客户端模组。
 
 ### Spigot / Paper / Leaf 服务端插件用法
@@ -30,6 +30,18 @@
 3. 使用 `/picturewall remove` 移除对准的画框组，`/picturewall list` 查看当前画框组，`/picturewall reload` 重新读取 `plugins/PictureWall/config.yml`。
 4. 插件支持 HTTP/HTTPS 静态图片和动画 GIF（按帧切换地图显示），限制由 `config.yml` 中的 `max-columns`、`max-rows`、`max-frames`、`max-download-bytes`、`max-total-maps`、`animation-tick-interval` 和 `allowed-schemes` 控制。画框组信息保存在 `plugins/PictureWall/displays.yml`，重启后会自动恢复。
 5. Spigot/Paper/Leaf 插件模式使用地图渲染，适合静态图片与 GIF；本地文件导入、MP4/HLS/DASH 视频等功能请使用 Fabric/Forge/NeoForge 服务端与对应客户端模组。
+
+## 服务器管理面板
+
+所有服务端版本都内置网页管理面板（Fabric / Forge / NeoForge 模组与 Spigot / Paper / Leaf 插件）。服务器启动后，在浏览器打开控制台输出的地址（默认 `http://<服务器IP>:8765`）：
+
+- 默认监听 `0.0.0.0:8765`，首次启动会自动生成访问令牌并写入配置文件。
+- 模组配置文件：`config/picturewall-web.properties`，字段为 `enabled`、`host`、`port`、`token`。
+- 插件配置文件：`plugins/PictureWall/config.yml` 的 `web-panel` 节，字段为 `enabled`、`host`、`port`、`token`。
+- 修改 `port` / `host` 后重启服务器生效；Spigot / Paper / Leaf 可在修改后执行 `/picturewall reload` 热重载端口。
+- 如果只允许本机访问，将 `host` 设为 `127.0.0.1`。请勿将管理端口直接暴露到公网；公网访问建议使用反向代理与 HTTPS，并妥善保管访问令牌。
+
+面板功能：仪表盘（在线玩家、画框数量、已设置画面、联动分组、运行时间）、画框管理（搜索、筛选、在线修改画面链接与裁剪比例、清空画面或删除画框组）和设置页（面板地址、监听地址、配置文件路径与端口修改说明）。面板界面采用与官网统一的暖琥珀配色。
 
 ## 安装与使用
 
@@ -92,14 +104,14 @@ A Minecraft 1.21.1 picture-frame project with Fabric, Forge, and NeoForge mods p
 
 Website: <https://picturewall.t20111230.workers.dev> (source in `site/`, deployed to Cloudflare Workers static assets).
 
-Downloads: get the matching jar from the [v1.6.0 release](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.6.0): `picturewall-1.6.0.jar` for Fabric, `picturewall-forge-1.6.0-forge.jar` for Forge, `picturewall-neoforge-1.6.0-neoforge.jar` for NeoForge, and `picturewall-spigot-1.6.0-spigot.jar` for Spigot/Paper/Leaf. The Minecraft 1.20.1 Fabric build remains available from the [v1.5.13 release](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13) as `picturewall-1.5.13-mc1.20.1.jar`.
+Downloads: get the matching jar from the [v1.7.0 release](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.7.0): `picturewall-1.7.0.jar` for Fabric, `picturewall-forge-1.7.0-forge.jar` for Forge, `picturewall-neoforge-1.7.0-neoforge.jar` for NeoForge, and `picturewall-spigot-1.7.0-spigot.jar` for Spigot/Paper/Leaf. The Minecraft 1.20.1 Fabric build remains available from the [v1.5.13 release](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13) as `picturewall-1.5.13-mc1.20.1.jar`.
 
 ### Loaders
 
-- **Fabric**: install `picturewall-1.6.0.jar` on the server and every client with Fabric Loader 0.16.10+ and Fabric API 0.110.0+1.21.1.
-- **Forge**: install `picturewall-forge-1.6.0-forge.jar` on the server and every client with Forge 1.21.1 (52.x). JCodec is bundled.
-- **NeoForge**: install `picturewall-neoforge-1.6.0-neoforge.jar` on the server and every client with NeoForge 1.21.1 (21.1.x). JCodec is bundled.
-- **Spigot / Paper / Leaf**: install `picturewall-spigot-1.6.0-spigot.jar` in the server's `plugins` folder. No client mod is required; it renders images with vanilla item frames and maps, so vanilla and modded clients can all see them.
+- **Fabric**: install `picturewall-1.7.0.jar` on the server and every client with Fabric Loader 0.16.10+ and Fabric API 0.110.0+1.21.1.
+- **Forge**: install `picturewall-forge-1.7.0-forge.jar` on the server and every client with Forge 1.21.1 (52.x). JCodec is bundled.
+- **NeoForge**: install `picturewall-neoforge-1.7.0-neoforge.jar` on the server and every client with NeoForge 1.21.1 (21.1.x). JCodec is bundled.
+- **Spigot / Paper / Leaf**: install `picturewall-spigot-1.7.0-spigot.jar` in the server's `plugins` folder. No client mod is required; it renders images with vanilla item frames and maps, so vanilla and modded clients can all see them.
 
 ### Spigot / Paper / Leaf plugin usage
 
@@ -108,6 +120,18 @@ Downloads: get the matching jar from the [v1.6.0 release](https://github.com/Tan
 3. Use `/picturewall remove`, `/picturewall list`, and `/picturewall reload` to manage displays and reload `plugins/PictureWall/config.yml`.
 4. The plugin supports HTTP/HTTPS still images and animated GIFs (cycling map items), with limits configured by `max-columns`, `max-rows`, `max-frames`, `max-download-bytes`, `max-total-maps`, `animation-tick-interval`, and `allowed-schemes`. Displays persist in `plugins/PictureWall/displays.yml`.
 5. The server plugin renders with maps and is intended for still images and GIFs. Local file import and MP4/HLS/DASH playback require a Fabric, Forge, or NeoForge server with the matching client mod.
+
+### Server admin panel
+
+Every server variant (Fabric, Forge, NeoForge, and the Spigot/Paper/Leaf plugin) includes a built-in web admin panel. After the server starts, open the address printed in the console (default `http://<server-ip>:8765`):
+
+- Default bind is `0.0.0.0:8765`; an access token is generated on first start.
+- Mod config: `config/picturewall-web.properties` with `enabled`, `host`, `port`, and `token`.
+- Plugin config: the `web-panel` section of `plugins/PictureWall/config.yml` with `enabled`, `host`, `port`, and `token`.
+- Restart the server after changing `port` / `host`; Spigot/Paper/Leaf can also run `/picturewall reload` to apply the new port without restarting.
+- Set `host` to `127.0.0.1` for local-only access. Do not expose the admin port directly to the public internet; use a reverse proxy with HTTPS and keep the token secret.
+
+The panel provides a dashboard (online players, frame counts, images set, linked groups, uptime), frame management (search/filter, edit image URL and crop, clear a frame or delete a display group), and a settings page with the panel address, config file path, and port-change instructions.
 
 Crafting recipes are illustrated in the screenshots above. The Frame Linker currently uses the vanilla brush icon.
 

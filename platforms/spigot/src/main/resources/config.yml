@@ -8,3 +8,12 @@ animation-tick-interval: 2
 allowed-schemes:
   - http
   - https
+
+# Web management panel (same style as the project website, OPanel-inspired dark UI)
+web-panel:
+  enabled: true
+  # Use 0.0.0.0 to listen on all interfaces, or 127.0.0.1 for local access only
+  host: 0.0.0.0
+  port: 8765
+  # Leave empty to auto-generate a random access token on first start
+  token: ''

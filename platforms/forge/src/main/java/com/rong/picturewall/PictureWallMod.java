@@ -62,6 +62,7 @@ public class PictureWallMod {
       ITEMS.register(modEventBus);
       BLOCK_ENTITY_TYPES.register(modEventBus);
       modEventBus.addListener(this::addCreative);
+      PictureWallWebAdmin.register();
    }
 
    private void addCreative(BuildCreativeModeTabContentsEvent event) {
