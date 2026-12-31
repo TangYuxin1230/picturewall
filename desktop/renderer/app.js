@@ -31,6 +31,7 @@
     connectionLost: false,
     landingBusy: false,
     discoveryTimer: null,
+    discoveryInFlight: false,
     failedAutoKeys: new Set(),
     suppressAutoConnect: false,
     activity: loadActivity()
@@ -306,26 +307,52 @@
     }
     return state.candidates.map((candidate) => {
       const online = Boolean(candidate.online);
+      const needsToken = Boolean(candidate.needsToken);
       const metaParts = [];
-      if (candidate.platform) metaParts.push(candidate.platform);
-      if (candidate.minecraftVersion) metaParts.push(`MC ${candidate.minecraftVersion}`);
-      if (candidate.world) metaParts.push(candidate.world);
-      metaParts.push(candidate.baseUrl.replace(/^https?:\/\//, ''));
+      if (needsToken) {
+        metaParts.push('检测到 Picture Wall 管理端口，需要访问令牌或升级模组');
+      } else {
+        if (candidate.platform) metaParts.push(candidate.platform);
+        if (candidate.minecraftVersion) metaParts.push(`MC ${candidate.minecraftVersion}`);
+        if (candidate.world) metaParts.push(candidate.world);
+        metaParts.push(candidate.baseUrl.replace(/^https?:\/\//, ''));
+      }
+      const badge = needsToken
+        ? '<span class="badge badge-amber">需要令牌</span>'
+        : online
+          ? '<span class="badge badge-success">运行中</span>'
+          : '<span class="badge badge-muted">未运行</span>';
+      const action = needsToken ? 'landing-needs-token' : 'landing-connect';
+      const buttonClass = needsToken ? 'btn-soft' : online ? 'btn-primary' : 'btn-ghost';
+      const buttonText = needsToken ? '填写令牌' : online ? '连接' : '重试';
       return `
         <div class="detected-card ${online ? 'online' : ''}" data-candidate-id="${escapeHtml(candidate.id)}">
-          <div class="detected-icon">${icon(online ? 'gamepad' : 'monitor')}</div>
+          <div class="detected-icon">${icon(needsToken ? 'plug' : online ? 'gamepad' : 'monitor')}</div>
           <div class="detected-main">
             <div class="detected-name">
               <span>${escapeHtml(candidate.name || 'Picture Wall')}</span>
-              ${online ? '<span class="badge badge-success">运行中</span>' : '<span class="badge badge-muted">未运行</span>'}
+              ${badge}
             </div>
             <div class="detected-meta">${escapeHtml(metaParts.join(' · '))}</div>
           </div>
-          <button class="btn ${online ? 'btn-primary' : 'btn-ghost'} btn-sm detected-action" data-act="landing-connect" data-id="${escapeHtml(candidate.id)}">
-            ${online ? '连接' : '重试'}
+          <button class="btn ${buttonClass} btn-sm detected-action" data-act="${action}" data-id="${escapeHtml(candidate.id)}">
+            ${buttonText}
           </button>
         </div>`;
     }).join('');
+  }
+
+  function renderDiscoveryLoading() {
+    const el = $('#detectedList');
+    if (!el || state.candidates.length > 0) {
+      return;
+    }
+    el.innerHTML = `
+      <div class="detected-empty">
+        <span class="spinner"></span>
+        <strong>正在检测本地游戏与端口…</strong>
+        <span>自动读取桥接文件并扫描 127.0.0.1 端口范围</span>
+      </div>`;
   }
 
   function renderLandingCandidates() {
@@ -351,8 +378,13 @@
 
   async function refreshDiscovery(options = {}) {
     const { silent = false, autoConnectAttempt = false } = options;
+    if (state.discoveryInFlight) {
+      return;
+    }
+    state.discoveryInFlight = true;
     if (!silent) {
       $('#landingRefresh').classList.add('spinning');
+      renderDiscoveryLoading();
     }
     try {
       const result = await window.pw.discover();
@@ -372,6 +404,7 @@
         toast(error.message || '检测本地游戏失败', 'error');
       }
     } finally {
+      state.discoveryInFlight = false;
       $('#landingRefresh').classList.remove('spinning');
     }
   }
@@ -383,7 +416,7 @@
     if (!state.settings || state.settings.autoConnect === false) {
       return;
     }
-    const online = state.candidates.filter((candidate) => candidate.online);
+    const online = state.candidates.filter((candidate) => candidate.online && candidate.token && !candidate.needsToken);
     if (online.length === 0) {
       return;
     }
@@ -489,6 +522,14 @@
     if (!auto) {
       state.suppressAutoConnect = false;
       showManualError('');
+    }
+    if (!candidate.token || candidate.needsToken) {
+      state.landingBusy = false;
+      showManualError(`检测到端口 ${candidate.port || ''} 上的 Picture Wall，但该模组未提供本地桥接令牌。请输入 config/picturewall-web.properties 中的访问令牌，或升级到 Picture Wall 1.8.2 模组以支持端口自动连接。`);
+      if (!auto) {
+        toast('该端口需要访问令牌', 'error');
+      }
+      return;
     }
     renderLandingCandidates();
     $$('#detectedList [data-act="landing-connect"]').forEach((btn) => {
@@ -745,7 +786,7 @@
     $('#navDisplayCount').textContent = String(displayCount);
     const mediaCount = state.media.loaded ? state.media.entries.length : '';
     $('#navMediaCount').textContent = mediaCount === '' ? '' : String(mediaCount);
-    $('#appVersion').textContent = state.info?.version || server.version || '1.8.1';
+    $('#appVersion').textContent = state.info?.version || server.version || '1.8.2';
   }
 
   function navigate(view) {
@@ -1902,15 +1943,26 @@
     const gameDir = conn.gameDir || '';
     const mediaDir = state.media.dir || (gameDir ? `${gameDir}\\config\\picturewall` : '未关联');
     const candidatesHtml = state.candidates.length > 0
-      ? state.candidates.map((candidate) => `
+      ? state.candidates.map((candidate) => {
+          const needsToken = Boolean(candidate.needsToken);
+          const badge = needsToken
+            ? '<span class="badge badge-amber">需要令牌</span>'
+            : candidate.online
+              ? '<span class="badge badge-success">运行中</span>'
+              : '<span class="badge badge-muted">未运行</span>';
+          const meta = needsToken
+            ? `检测到 Picture Wall 管理端口 ${candidate.host}:${candidate.port} · 需要访问令牌或升级模组`
+            : [candidate.platform, candidate.minecraftVersion, candidate.world, candidate.baseUrl.replace(/^https?:\/\//, '')].filter(Boolean).join(' · ');
+          return `
           <div class="detected-card ${candidate.online ? 'online' : ''}">
-            <div class="detected-icon">${icon(candidate.online ? 'gamepad' : 'monitor')}</div>
+            <div class="detected-icon">${icon(needsToken ? 'plug' : candidate.online ? 'gamepad' : 'monitor')}</div>
             <div class="detected-main">
-              <div class="detected-name"><span>${escapeHtml(candidate.name || 'Picture Wall')}</span>${candidate.online ? '<span class="badge badge-success">运行中</span>' : '<span class="badge badge-muted">未运行</span>'}</div>
-              <div class="detected-meta">${escapeHtml([candidate.platform, candidate.minecraftVersion, candidate.world, candidate.baseUrl.replace(/^https?:\/\//, '')].filter(Boolean).join(' · '))}</div>
+              <div class="detected-name"><span>${escapeHtml(candidate.name || 'Picture Wall')}</span>${badge}</div>
+              <div class="detected-meta">${escapeHtml(meta)}</div>
             </div>
-            <button class="btn ${candidate.online ? 'btn-soft' : 'btn-ghost'} btn-sm" data-act="landing-connect" data-id="${escapeHtml(candidate.id)}">${candidate.online ? '连接' : '重试'}</button>
-          </div>`).join('')
+            <button class="btn ${needsToken ? 'btn-soft' : candidate.online ? 'btn-soft' : 'btn-ghost'} btn-sm" data-act="${needsToken ? 'landing-needs-token' : 'landing-connect'}" data-id="${escapeHtml(candidate.id)}">${needsToken ? '填写令牌' : candidate.online ? '连接' : '重试'}</button>
+          </div>`;
+        }).join('')
       : `<div class="detected-empty">${icon('wifi-off')}<strong>未检测到本地游戏</strong><span>进入单机存档后点击刷新</span></div>`;
 
     return `
@@ -1985,7 +2037,7 @@
               <div class="panel-body">
                 <div class="help-list">
                   <div class="help-step"><span class="help-num">1</span><div><strong>先进入单机存档</strong><span>模组只会在单人世界运行时写入桥接文件；停留在标题界面不会启动面板。</span></div></div>
-                  <div class="help-step"><span class="help-num">2</span><div><strong>使用 1.8.1 模组</strong><span>客户端既会读取 <span class="mono">%APPDATA%/PictureWall/bridge.json</span>，也会自动扫描本机 <span class="mono">127.0.0.1</span> 端口读取 <span class="mono">/api/bridge</span>，无需手动配置也能连接。</span></div></div>
+                  <div class="help-step"><span class="help-num">2</span><div><strong>使用 1.8.2 模组</strong><span>客户端既会读取 <span class="mono">%APPDATA%/PictureWall/bridge.json</span>，也会自动扫描本机 <span class="mono">127.0.0.1</span> 端口读取 <span class="mono">/api/bridge</span>，无需手动配置也能连接。</span></div></div>
                   <div class="help-step"><span class="help-num">3</span><div><strong>端口被占用或已禁用</strong><span>检查 <span class="mono">config/picturewall-web.properties</span> 中的 <span class="mono">enabled</span> 与 <span class="mono">port</span>，修改后重新进入存档。</span></div></div>
                 </div>
               </div>
@@ -2107,11 +2159,11 @@
             <section class="panel-card">
               <div class="panel-head">
                 <div><h3>${icon('info')}关于桌面客户端</h3><p>Picture Wall Desktop</p></div>
-                <span class="badge badge-amber">v${escapeHtml(info.version || '1.8.1')}</span>
+                <span class="badge badge-amber">v${escapeHtml(info.version || '1.8.2')}</span>
               </div>
               <div class="panel-body">
                 <div class="kv-list">
-                  <div class="kv-row"><span class="kv-key">客户端版本</span><span class="kv-value amber">${escapeHtml(info.version || '1.8.1')}</span></div>
+                  <div class="kv-row"><span class="kv-key">客户端版本</span><span class="kv-value amber">${escapeHtml(info.version || '1.8.2')}</span></div>
                   <div class="kv-row"><span class="kv-key">Electron</span><span class="kv-value">${escapeHtml(info.electron || '—')}</span></div>
                   <div class="kv-row"><span class="kv-key">Chromium</span><span class="kv-value">${escapeHtml(info.chrome || '—')}</span></div>
                   <div class="kv-row"><span class="kv-key">系统</span><span class="kv-value">${escapeHtml(`${info.platform || ''} ${info.arch || ''}`.trim())}</span></div>
@@ -2242,7 +2294,7 @@
         </div>
         <div class="modal-body">
           <div class="help-list">
-            <div class="help-step"><span class="help-num">1</span><div><strong>安装 1.8.1 模组并进入存档</strong><span>把对应加载器的 Picture Wall 模组放入 Minecraft 实例的 mods 目录，启动游戏并进入任意单机存档。</span></div></div>
+            <div class="help-step"><span class="help-num">1</span><div><strong>安装 1.8.2 模组并进入存档</strong><span>把对应加载器的 Picture Wall 模组放入 Minecraft 实例的 mods 目录，启动游戏并进入任意单机存档。</span></div></div>
             <div class="help-step"><span class="help-num">2</span><div><strong>等待自动发现</strong><span>模组启动管理面板后会在 <span class="mono">${escapeHtml(info.bridgeFile || '%APPDATA%/PictureWall/bridge.json')}</span> 写入本地桥接信息，客户端会立即出现「运行中」卡片。</span></div></div>
             <div class="help-step"><span class="help-num">3</span><div><strong>手动读取游戏目录</strong><span>如果自动发现没有出现，点击「选择游戏目录」选中包含 <span class="mono">config/picturewall-web.properties</span> 的目录（例如 <span class="mono">.minecraft</span> 或版本隔离目录），客户端会读取地址、端口与令牌。</span></div></div>
             <div class="help-step"><span class="help-num">4</span><div><strong>或者手动输入令牌</strong><span>打开 <span class="mono">config/picturewall-web.properties</span>，将 <span class="mono">host</span>、<span class="mono">port</span> 与 <span class="mono">token</span> 填入连接卡片即可。</span></div></div>
@@ -2327,6 +2379,42 @@
           state.suppressAutoConnect = false;
           await connectCandidate(candidate, { auto: false });
         }
+        break;
+      }
+      case 'landing-needs-token': {
+        const candidate = state.candidates.find((item) => item.id === element.dataset.id);
+        if (!candidate) {
+          break;
+        }
+        const host = candidate.host || '127.0.0.1';
+        const port = String(candidate.port || 8765);
+        if (state.connection && !$('#landingView').classList.contains('hidden')) {
+          state.connection = null;
+        }
+        if (state.connection) {
+          const connHost = $('#connHost');
+          const connPort = $('#connPort');
+          const connToken = $('#connToken');
+          if (connHost) connHost.value = host;
+          if (connPort) connPort.value = port;
+          if (connToken) {
+            connToken.value = '';
+            connToken.focus();
+          }
+          toast(`端口 ${port} 需要访问令牌，请填写后重新连接`, 'info');
+          break;
+        }
+        const manualHost = $('#manualHost');
+        const manualPort = $('#manualPort');
+        const manualToken = $('#manualToken');
+        if (manualHost) manualHost.value = host;
+        if (manualPort) manualPort.value = port;
+        if (manualToken) {
+          manualToken.value = '';
+          manualToken.focus();
+          manualToken.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        }
+        showManualError(`检测到端口 ${port} 上的 Picture Wall，但该模组未提供本地桥接信息。请输入 config/picturewall-web.properties 中的访问令牌，或升级到 Picture Wall 1.8.2 模组。`);
         break;
       }
       case 'goto':
@@ -2619,7 +2707,7 @@
     $('#appVersion').textContent = state.info.version;
     bindGlobalEvents();
     prefillManualFromLast();
-    renderLandingCandidates();
+    renderDiscoveryLoading();
     await refreshDiscovery({ silent: true, autoConnectAttempt: true });
     startDiscoveryWatcher();
   }

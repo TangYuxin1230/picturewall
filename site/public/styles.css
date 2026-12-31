@@ -1088,6 +1088,13 @@ code {
   flex: 0 0 auto;
 }
 
+.desktop-promo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  flex: 0 0 auto;
+}
+
 .desktop-install {
   display: flex;
   align-items: center;

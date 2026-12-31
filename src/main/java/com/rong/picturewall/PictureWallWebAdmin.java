@@ -27,7 +27,7 @@ import java.util.logging.Logger;
 
 public final class PictureWallWebAdmin {
 	private static final Logger WEB_LOG = Logger.getLogger("picturewall-web");
-	private static final String VERSION = "1.8.1";
+	private static final String VERSION = "1.8.2";
 	private static final String PLATFORM = "Fabric";
 	private static AdminWebServer webServer;
 	private static AdminConfig config;
@@ -58,7 +58,7 @@ public final class PictureWallWebAdmin {
 				PictureWallMod.LOGGER.info(
 						"Picture Wall 管理面板已启动: http://{}:{}（访问令牌位于 {}）",
 						webServer.displayHost(),
-						config.port,
+						webServer.port(),
 						config.filePath
 				);
 				if (startedServer.isSingleplayer()) {
@@ -71,7 +71,7 @@ public final class PictureWallWebAdmin {
 							startedServer.getVersion(),
 							worldName == null || worldName.isBlank() ? "Singleplayer World" : worldName,
 							webServer.displayHost(),
-							config.port,
+							webServer.port(),
 							config.token,
 							FabricLoader.getInstance().getGameDir(),
 							config.filePath
@@ -79,7 +79,7 @@ public final class PictureWallWebAdmin {
 					discoveryPublished = true;
 				}
 			} else {
-				PictureWallMod.LOGGER.warn("Picture Wall 管理面板启动失败，请检查端口 {} 是否被占用", config.port);
+				PictureWallMod.LOGGER.warn("Picture Wall 管理面板启动失败，请检查端口 {} 及其后续 10 个端口是否都被占用", config.port);
 			}
 		} catch (RuntimeException exception) {
 			PictureWallMod.LOGGER.error("无法启动 Picture Wall 管理面板", exception);
@@ -200,7 +200,7 @@ public final class PictureWallWebAdmin {
 						current.getVersion(),
 						config.filePath,
 						config.host,
-						config.port,
+						webServer != null ? webServer.port() : config.port,
 						current.getPlayerManager().getCurrentPlayerCount(),
 						current.getPlayerManager().getMaxPlayerCount(),
 						displays.size(),

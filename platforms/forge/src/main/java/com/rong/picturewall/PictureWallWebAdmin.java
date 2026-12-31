@@ -26,10 +26,11 @@ import net.minecraft.world.level.Level;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
+import net.minecraftforge.fml.loading.FMLPaths;
 
 public final class PictureWallWebAdmin {
    private static final Logger WEB_LOG = Logger.getLogger("picturewall-web");
-   private static final String VERSION = "1.8.1";
+   private static final String VERSION = "1.8.2";
    private static final String PLATFORM = "Forge";
    private static AdminWebServer webServer;
    private static AdminConfig config;
@@ -61,7 +62,7 @@ public final class PictureWallWebAdmin {
             PictureWallMod.LOGGER.info(
                "Picture Wall admin panel started: http://{}:{} (token in {})",
                created.displayHost(),
-               loaded.port,
+               created.port(),
                loaded.filePath
             );
             if (event.getServer().isSingleplayer()) {
@@ -74,15 +75,15 @@ public final class PictureWallWebAdmin {
                   event.getServer().getServerVersion(),
                   worldName == null || worldName.isBlank() ? "Singleplayer World" : worldName,
                   created.displayHost(),
-                  loaded.port,
+                  created.port(),
                   loaded.token,
-                  event.getServer().getServerDirectory(),
+                  FMLPaths.GAMEDIR.get(),
                   loaded.filePath
                );
                discoveryPublished = true;
             }
          } else {
-            PictureWallMod.LOGGER.warn("Picture Wall admin panel failed to start on port {}", loaded.port);
+            PictureWallMod.LOGGER.warn("Picture Wall admin panel failed to start on port {} and the next 10 ports", loaded.port);
          }
       } catch (RuntimeException exception) {
          PictureWallMod.LOGGER.error("Could not start Picture Wall admin panel", exception);
@@ -207,7 +208,7 @@ public final class PictureWallWebAdmin {
                current.getServerVersion(),
                config.filePath,
                config.host,
-               config.port,
+               webServer != null ? webServer.port() : config.port,
                current.getPlayerCount(),
                current.getMaxPlayers(),
                displays.size(),

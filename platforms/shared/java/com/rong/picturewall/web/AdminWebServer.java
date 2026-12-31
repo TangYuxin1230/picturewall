@@ -23,18 +23,21 @@ import java.util.logging.Logger;
 
 public final class AdminWebServer {
   private static final int MAX_BODY = 65536;
+  private static final int PORT_FALLBACK_ATTEMPTS = 10;
   private final String host;
-  private final int port;
+  private final int requestedPort;
   private final byte[] token;
   private final String version;
   private final AdminPanelSource source;
   private final Logger logger;
+  private volatile int actualPort;
   private volatile HttpServer server;
   private volatile ExecutorService executor;
 
   public AdminWebServer(String host, int port, String token, String version, AdminPanelSource source, Logger logger) {
     this.host = host == null || host.isBlank() ? "0.0.0.0" : host.trim();
-    this.port = port;
+    this.requestedPort = port;
+    this.actualPort = port;
     this.token = token == null ? new byte[0] : token.getBytes(StandardCharsets.UTF_8);
     this.version = version == null ? "" : version;
     this.source = source;
@@ -46,15 +49,37 @@ public final class AdminWebServer {
   }
 
   public int port() {
-    return this.port;
+    return this.actualPort;
   }
 
   public synchronized boolean start() {
     if (this.server != null) {
       return true;
     }
+    HttpServer created = null;
+    int boundPort = -1;
+    IOException lastFailure = null;
+    int maxPort = Math.min(65535, this.requestedPort + PORT_FALLBACK_ATTEMPTS);
+    for (int candidatePort = this.requestedPort; candidatePort <= maxPort; candidatePort++) {
+      try {
+        created = HttpServer.create(new InetSocketAddress(this.host, candidatePort), 0);
+        boundPort = candidatePort;
+        break;
+      } catch (IOException | RuntimeException exception) {
+        lastFailure = exception instanceof IOException io ? io : new IOException(exception);
+      }
+    }
+    if (created == null) {
+      this.logger.log(
+          Level.WARNING,
+          "Could not start Picture Wall admin panel on " + this.host + ":" + this.requestedPort
+              + " (ports " + this.requestedPort + "-" + maxPort + " unavailable)",
+          lastFailure
+      );
+      this.actualPort = this.requestedPort;
+      return false;
+    }
     try {
-      HttpServer created = HttpServer.create(new InetSocketAddress(this.host, this.port), 0);
       AtomicInteger counter = new AtomicInteger();
       ExecutorService pool = Executors.newFixedThreadPool(4, runnable -> {
         Thread thread = new Thread(runnable, "picturewall-web-" + counter.incrementAndGet());
@@ -66,12 +91,18 @@ public final class AdminWebServer {
       created.start();
       this.server = created;
       this.executor = pool;
-      this.logger.info("Picture Wall admin panel listening on http://" + this.displayHost() + ":" + this.port);
+      this.actualPort = boundPort;
+      if (boundPort != this.requestedPort) {
+        this.logger.warning("Picture Wall admin panel port " + this.requestedPort + " is in use; using " + boundPort + " instead");
+      }
+      this.logger.info("Picture Wall admin panel listening on http://" + this.displayHost() + ":" + this.actualPort);
       return true;
-    } catch (IOException | RuntimeException exception) {
-      this.logger.log(Level.WARNING, "Could not start Picture Wall admin panel on " + this.host + ":" + this.port, exception);
+    } catch (RuntimeException exception) {
+      created.stop(0);
+      this.logger.log(Level.WARNING, "Could not start Picture Wall admin panel on " + this.host + ":" + boundPort, exception);
       this.server = null;
       this.executor = null;
+      this.actualPort = this.requestedPort;
       return false;
     }
   }
@@ -87,6 +118,7 @@ public final class AdminWebServer {
     if (pool != null) {
       pool.shutdownNow();
     }
+    this.actualPort = this.requestedPort;
   }
 
   private boolean authorized(HttpExchange exchange) {

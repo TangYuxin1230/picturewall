@@ -111,10 +111,10 @@ public final class PictureWallPlugin extends JavaPlugin {
       if (admin.start()) {
          this.webAdmin = admin;
          this.getLogger().info(
-            "PictureWall web panel started: http://" + admin.displayHost() + ":" + this.webPanelPort + " (token in config.yml)"
+            "PictureWall web panel started: http://" + admin.displayHost() + ":" + admin.port() + " (token in config.yml)"
          );
       } else {
-         this.getLogger().warning("PictureWall web panel failed to start on port " + this.webPanelPort);
+         this.getLogger().warning("PictureWall web panel failed to start on port " + this.webPanelPort + " and the next 10 ports");
       }
    }
 

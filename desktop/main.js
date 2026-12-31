@@ -175,7 +175,8 @@ function candidateFromValues(values) {
     singleplayer: values.singleplayer !== false,
     pid: values.pid || null,
     updatedAt: values.updatedAt || 0,
-    online: Boolean(values.online)
+    online: Boolean(values.online),
+    needsToken: Boolean(values.needsToken)
   };
 }
 
@@ -227,14 +228,14 @@ function parsePortScanRange(range) {
 
 async function probePortForBridge(port) {
   const baseUrl = `http://127.0.0.1:${port}`;
-  const health = await probeHealth(baseUrl, 450);
+  const health = await probeHealth(baseUrl, 500);
   if (!health) {
     return null;
   }
   let bridge = null;
   try {
     const response = await fetch(new URL('/api/bridge', baseUrl), {
-      signal: AbortSignal.timeout(650)
+      signal: AbortSignal.timeout(600)
     });
     if (response.ok) {
       const data = await response.json();
@@ -243,10 +244,21 @@ async function probePortForBridge(port) {
       }
     }
   } catch {
-    return null;
+    bridge = null;
   }
   if (!bridge) {
-    return null;
+    // Older mod builds expose the admin panel on the port but not /api/bridge.
+    return candidateFromValues({
+      source: 'port',
+      host: '127.0.0.1',
+      port,
+      token: '',
+      version: health.version || '',
+      updatedAt: Date.now(),
+      online: true,
+      needsToken: true,
+      name: `端口 ${port} · Picture Wall`
+    });
   }
   return candidateFromValues({
     source: 'port',
@@ -268,6 +280,18 @@ async function probePortForBridge(port) {
   });
 }
 
+async function probeCandidateHealth(candidate, timeoutMs = 600) {
+  const health = await probeHealth(candidate.baseUrl, timeoutMs);
+  candidate.online = Boolean(health);
+  if (health && health.version) {
+    candidate.version = health.version;
+  }
+  if (!health && candidate.source === 'port') {
+    candidate.needsToken = true;
+  }
+  return candidate;
+}
+
 function processAlive(pid) {
   if (!pid || !Number.isInteger(pid)) {
     return true;
@@ -280,7 +304,7 @@ function processAlive(pid) {
   }
 }
 
-async function readBridgeCandidate() {
+function readBridgeRawCandidate() {
   const file = bridgeFile();
   if (!fs.existsSync(file)) {
     return null;
@@ -292,7 +316,7 @@ async function readBridgeCandidate() {
   if (!processAlive(Number(data.pid))) {
     return null;
   }
-  const candidate = candidateFromValues({
+  return candidateFromValues({
     source: 'bridge',
     host: data.host,
     port: data.port,
@@ -309,12 +333,6 @@ async function readBridgeCandidate() {
     updatedAt: data.updatedAt,
     name: data.world || `${data.platform || 'Minecraft'} · ${data.minecraftVersion || ''}`.trim()
   });
-  const health = await probeHealth(candidate.baseUrl);
-  candidate.online = Boolean(health);
-  if (health && health.version) {
-    candidate.version = health.version;
-  }
-  return candidate;
 }
 
 function readGameDirCandidates(gameDir, source) {
@@ -367,39 +385,33 @@ function readGameDirCandidates(gameDir, source) {
 
 async function discoverCandidates() {
   const settings = loadSettings();
-  const candidates = [];
-  const bridge = await readBridgeCandidate();
+  const rawCandidates = [];
+  const bridge = readBridgeRawCandidate();
   if (bridge) {
-    candidates.push(bridge);
+    rawCandidates.push(bridge);
   }
 
-  const settingsCandidates = settings.savedConnections
+  const settingsCandidates = (settings.savedConnections || [])
+    .slice(0, 10)
     .filter((item) => item && item.baseUrl)
     .map((item) => candidateFromValues({ ...item, source: item.source === 'manual' ? 'saved' : item.source }));
   for (const candidate of settingsCandidates) {
     if (candidate.token) {
-      const health = await probeHealth(candidate.baseUrl);
-      candidate.online = Boolean(health);
-      if (health && health.version) {
-        candidate.version = health.version;
-      }
-      candidates.push(candidate);
+      rawCandidates.push(candidate);
     }
   }
 
   const dirs = [...new Set([...(settings.knownGameDirs || []), ...defaultMinecraftDirs()])];
   for (const dir of dirs) {
     for (const candidate of readGameDirCandidates(dir, 'gameDir')) {
-      const health = await probeHealth(candidate.baseUrl);
-      candidate.online = Boolean(health);
-      if (health && health.version) {
-        candidate.version = health.version;
-      }
-      candidates.push(candidate);
+      rawCandidates.push(candidate);
     }
   }
 
-  if (settings.portScan !== false) {
+  const portScanPromise = (async () => {
+    if (settings.portScan === false) {
+      return [];
+    }
     const ports = new Set(parsePortScanRange(settings.portScanRange));
     const rememberLocalPort = (value) => {
       const port = Number.parseInt(value, 10);
@@ -410,36 +422,41 @@ async function discoverCandidates() {
     if (bridge) {
       rememberLocalPort(bridge.port);
     }
-    if (settings.lastConnection && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/i.test(settings.lastConnection.baseUrl || '')) {
-      rememberLocalPort(settings.lastConnection.port);
-    }
     for (const saved of settings.savedConnections || []) {
       if (saved && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/i.test(saved.baseUrl || '')) {
         rememberLocalPort(saved.port);
       }
     }
-    const probed = await Promise.all([...ports].slice(0, 64).map((port) => probePortForBridge(port)));
-    for (const candidate of probed) {
-      if (candidate) {
-        candidates.push(candidate);
-      }
+    if (settings.lastConnection && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/i.test(settings.lastConnection.baseUrl || '')) {
+      rememberLocalPort(settings.lastConnection.port);
     }
-  }
+    const probed = await Promise.all([...ports].slice(0, 64).map((port) => probePortForBridge(port)));
+    return probed.filter(Boolean);
+  })();
+
+  const [probedRaw, probedPorts] = await Promise.all([
+    Promise.all(rawCandidates.map((candidate) => probeCandidateHealth(candidate, 600))),
+    portScanPromise
+  ]);
 
   const unique = new Map();
   const sourcePriority = { bridge: 0, port: 1, manual: 2, saved: 3, gameDir: 4 };
-  candidates.sort((a, b) =>
+  const all = [...probedRaw, ...probedPorts];
+  all.sort((a, b) =>
     Number(b.online) - Number(a.online) ||
+    Number(Boolean(b.token)) - Number(Boolean(a.token)) ||
     (sourcePriority[a.source] ?? 9) - (sourcePriority[b.source] ?? 9) ||
     (b.updatedAt || 0) - (a.updatedAt || 0)
   );
-  for (const candidate of candidates) {
+  for (const candidate of all) {
     const key = `${candidate.baseUrl}|${candidate.token}`;
     if (!unique.has(key)) {
       unique.set(key, candidate);
     }
   }
-  return [...unique.values()];
+  const list = [...unique.values()];
+  const tokenBaseUrls = new Set(list.filter((item) => item.token).map((item) => item.baseUrl));
+  return list.filter((item) => !(item.needsToken && tokenBaseUrls.has(item.baseUrl)));
 }
 
 function defaultMinecraftDirs() {
@@ -867,7 +884,7 @@ function createWindow() {
     height: 900,
     minWidth: 1060,
     minHeight: 700,
-    show: false,
+    show: true,
     backgroundColor: '#111214',
     title: 'Picture Wall',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
@@ -886,9 +903,6 @@ function createWindow() {
 
   mainWindow.setMenuBarVisibility(false);
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  mainWindow.once('ready-to-show', () => {
-    mainWindow.show();
-  });
   mainWindow.on('close', (event) => {
     if (!isQuitting) {
       event.preventDefault();

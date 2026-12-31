@@ -23,7 +23,7 @@ import org.bukkit.entity.Player;
 
 final class SpigotWebAdmin {
    private static final Logger WEB_LOG = Logger.getLogger("picturewall-web");
-   private static final String VERSION = "1.8.1";
+   private static final String VERSION = "1.8.2";
    private static final String PLATFORM = "Spigot / Paper / Leaf";
    private final PictureWallPlugin plugin;
    private AdminWebServer server;
@@ -57,6 +57,10 @@ final class SpigotWebAdmin {
 
    String displayHost() {
       return this.server == null ? "127.0.0.1" : this.server.displayHost();
+   }
+
+   int port() {
+      return this.server == null ? this.plugin.getWebPanelPort() : this.server.port();
    }
 
    private <T> T callOnMain(Callable<T> task) {
@@ -134,7 +138,7 @@ final class SpigotWebAdmin {
                minecraftVersion,
                new File(SpigotWebAdmin.this.plugin.getDataFolder(), "config.yml").getAbsolutePath(),
                SpigotWebAdmin.this.plugin.getWebPanelHost(),
-               SpigotWebAdmin.this.plugin.getWebPanelPort(),
+               SpigotWebAdmin.this.port(),
                players.size(),
                Bukkit.getMaxPlayers(),
                frameCount,

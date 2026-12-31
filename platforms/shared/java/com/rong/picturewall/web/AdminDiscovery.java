@@ -64,6 +64,27 @@ public final class AdminDiscovery {
       Path gameDir,
       String configPath
   ) {
+    Path normalizedGameDir = gameDir == null ? Path.of(".") : gameDir.toAbsolutePath().normalize();
+    Path mediaDir = normalizedGameDir.resolve("config").resolve("picturewall");
+    String json = "{"
+        + "\"app\":\"" + APP + "\","
+        + "\"version\":" + quote(version) + ","
+        + "\"platform\":" + quote(platform) + ","
+        + "\"minecraftVersion\":" + quote(minecraftVersion) + ","
+        + "\"world\":" + quote(worldName) + ","
+        + "\"host\":" + quote(host) + ","
+        + "\"port\":" + port + ","
+        + "\"token\":" + quote(token) + ","
+        + "\"gameDir\":" + quote(normalizedGameDir.toString()) + ","
+        + "\"mediaDir\":" + quote(mediaDir.toString()) + ","
+        + "\"configPath\":" + quote(configPath) + ","
+        + "\"singleplayer\":true,"
+        + "\"pid\":" + ProcessHandle.current().pid() + ","
+        + "\"updatedAt\":" + System.currentTimeMillis()
+        + "}\n";
+    // Keep the in-memory copy even if the bridge file cannot be written so
+    // port-based local discovery continues to work.
+    currentJson = json;
     try {
       Path file = bridgeFile();
       Path parent = file.getParent();
@@ -71,24 +92,6 @@ public final class AdminDiscovery {
         Files.createDirectories(parent);
         restrictDirectory(parent);
       }
-      Path normalizedGameDir = gameDir == null ? Path.of(".") : gameDir.toAbsolutePath().normalize();
-      Path mediaDir = normalizedGameDir.resolve("config").resolve("picturewall");
-      String json = "{"
-          + "\"app\":\"" + APP + "\","
-          + "\"version\":" + quote(version) + ","
-          + "\"platform\":" + quote(platform) + ","
-          + "\"minecraftVersion\":" + quote(minecraftVersion) + ","
-          + "\"world\":" + quote(worldName) + ","
-          + "\"host\":" + quote(host) + ","
-          + "\"port\":" + port + ","
-          + "\"token\":" + quote(token) + ","
-          + "\"gameDir\":" + quote(normalizedGameDir.toString()) + ","
-          + "\"mediaDir\":" + quote(mediaDir.toString()) + ","
-          + "\"configPath\":" + quote(configPath) + ","
-          + "\"singleplayer\":true,"
-          + "\"pid\":" + ProcessHandle.current().pid() + ","
-          + "\"updatedAt\":" + System.currentTimeMillis()
-          + "}\n";
       Path temp = file.resolveSibling(FILE + ".tmp");
       Files.writeString(temp, json, StandardCharsets.UTF_8);
       restrictFile(temp);
@@ -98,7 +101,6 @@ public final class AdminDiscovery {
         Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
       }
       restrictFile(file);
-      currentJson = json;
     } catch (IOException | RuntimeException exception) {
       logger.warning("Could not publish Picture Wall desktop bridge file: " + exception.getMessage());
     }

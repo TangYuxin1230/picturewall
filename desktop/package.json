@@ -1,7 +1,7 @@
 {
   "name": "picturewall-client",
   "productName": "Picture Wall",
-  "version": "1.8.1",
+  "version": "1.8.2",
   "description": "Picture Wall singleplayer companion desktop app",
   "main": "main.js",
   "author": "TangYuxin1230",
@@ -10,7 +10,7 @@
   "scripts": {
     "start": "electron .",
     "pack": "electron-builder --win dir",
-    "dist": "electron-builder --win portable"
+    "dist": "electron-builder --win"
   },
   "devDependencies": {
     "electron": "45.8.3",
@@ -32,21 +32,36 @@
       "package.json"
     ],
     "asar": true,
+    "compression": "normal",
     "electronDist": "node_modules/electron/dist",
     "win": {
       "icon": "assets/icon.ico",
       "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
         {
           "target": "portable",
           "arch": [
             "x64"
           ]
         }
-      ],
-      "artifactName": "PictureWall-Client-${version}-win-x64.${ext}"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Picture Wall",
+      "artifactName": "PictureWall-Client-Setup-${version}-win-x64.${ext}"
     },
     "portable": {
-      "artifactName": "PictureWall-Client-${version}-win-x64.${ext}",
+      "artifactName": "PictureWall-Client-Portable-${version}-win-x64.${ext}",
       "requestExecutionLevel": "user"
     }
   }
