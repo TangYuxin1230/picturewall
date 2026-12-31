@@ -1,0 +1,18 @@
+def mirror = 'https://bmclapi2.bangbang93.com/maven/'
+def rewrite = { repos ->
+    repos.all { repo ->
+        if (repo instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository && repo.url.toString().startsWith('https://maven.neoforged.net')) {
+            repo.url = uri(mirror)
+        }
+    }
+}
+gradle.settingsEvaluated { s ->
+    rewrite(s.pluginManagement.repositories)
+    rewrite(s.dependencyResolutionManagement.repositories)
+    s.gradle.projectsLoaded {
+        s.gradle.rootProject.allprojects { p ->
+            rewrite(p.repositories)
+            rewrite(p.buildscript.repositories)
+        }
+    }
+}

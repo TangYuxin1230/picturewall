@@ -1,0 +1,10 @@
+# PictureWall Spigot/Paper/Leaf server plugin
+max-columns: 4
+max-rows: 4
+max-frames: 200
+max-download-bytes: 52428800
+max-total-maps: 512
+animation-tick-interval: 2
+allowed-schemes:
+  - http
+  - https

@@ -1,8 +1,8 @@
 # 自定义画框（Picture Wall）
 
-适用于 Minecraft 1.21.1 的 Fabric 模组，可把本地图片、动画 GIF 或 MP4 视频显示在游戏世界的墙面上。
+适用于 Minecraft 1.21.1 的多加载器画框项目，支持 Fabric、Forge、NeoForge 模组，以及 Spigot、Paper、Leaf 服务端插件，可把本地图片、动画 GIF 或 MP4 视频显示在游戏世界的墙面上。
 
-下载：Minecraft 1.21.1 请前往 [v1.5.13 发布页](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13) 下载 `picturewall-1.5.13.jar`。Minecraft 1.20.1 请前往 [v1.5.13 发布页](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13) 下载 `picturewall-1.5.13-mc1.20.1.jar`。
+下载：Minecraft 1.21.1 请前往 [v1.6.0 发布页](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.6.0) 下载对应加载器的 JAR：`picturewall-1.6.0.jar`（Fabric）、`picturewall-forge-1.6.0-forge.jar`（Forge）、`picturewall-neoforge-1.6.0-neoforge.jar`（NeoForge）、`picturewall-spigot-1.6.0-spigot.jar`（Spigot/Paper/Leaf）。Minecraft 1.20.1 Fabric 版本请前往 [v1.5.13 发布页](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13) 下载 `picturewall-1.5.13-mc1.20.1.jar`。
 
 ## 合成配方
 
@@ -13,9 +13,25 @@
 | 展示框连接器 | ![展示框连接器合成配方](docs/images/frame-linker-recipe.png) |
 | 自定义画框 | ![自定义画框合成配方](docs/images/picture-frame-recipe.png) |
 
+## 支持的加载器
+
+- **Fabric**：将 `picturewall-1.6.0.jar` 放入服务端和客户端的 `mods` 文件夹，并安装 Fabric Loader 0.16.10+ 与 Fabric API 0.110.0+1.21.1。
+- **Forge**：将 `picturewall-forge-1.6.0-forge.jar` 放入服务端和客户端的 `mods` 文件夹，需要 Forge 1.21.1（52.x）。JCodec 已内嵌。
+- **NeoForge**：将 `picturewall-neoforge-1.6.0-neoforge.jar` 放入服务端和客户端的 `mods` 文件夹，需要 NeoForge 1.21.1（21.1.x）。JCodec 已内嵌。
+- **Spigot / Paper / Leaf**：将 `picturewall-spigot-1.6.0-spigot.jar` 放入服务端的 `plugins` 文件夹，无需客户端安装模组。插件使用原版物品展示框与地图渲染，原版客户端以及 Fabric/Forge/NeoForge 客户端都能直接看到画面。
+- **客户端加载器**：Fabric、Forge、NeoForge 服务端请使用对应加载器的客户端模组；Spigot/Paper/Leaf 服务端使用服务端插件渲染，不依赖客户端模组。
+
+### Spigot / Paper / Leaf 服务端插件用法
+
+1. 在墙上放置一个物品展示框（可放在任意一面水平墙上）。
+2. 对准该展示框输入 `/picturewall set <图片网址> [列数] [行数]`（别名 `/pw`），例如 `/picturewall set https://example.com/wallpaper.png 3 2`。插件会在展示框周围自动放置不可见的固定物品展示框，并把图片分割到多张地图上。
+3. 使用 `/picturewall remove` 移除对准的画框组，`/picturewall list` 查看当前画框组，`/picturewall reload` 重新读取 `plugins/PictureWall/config.yml`。
+4. 插件支持 HTTP/HTTPS 静态图片和动画 GIF（按帧切换地图显示），限制由 `config.yml` 中的 `max-columns`、`max-rows`、`max-frames`、`max-download-bytes`、`max-total-maps`、`animation-tick-interval` 和 `allowed-schemes` 控制。画框组信息保存在 `plugins/PictureWall/displays.yml`，重启后会自动恢复。
+5. Spigot/Paper/Leaf 插件模式使用地图渲染，适合静态图片与 GIF；本地文件导入、MP4/HLS/DASH 视频等功能请使用 Fabric/Forge/NeoForge 服务端与对应客户端模组。
+
 ## 安装与使用
 
-1. 安装 Minecraft 1.21.1、Fabric Loader 0.16.10 或更新版本，以及对应的 Fabric API；多人游戏时，服务器和所有客户端都需要安装本模组。
+1. 安装 Minecraft 1.21.1、对应加载器（Fabric Loader 0.16.10+ / Forge 52.x / NeoForge 21.1.x；Fabric 还需要 Fabric API）；多人游戏时，服务器和所有客户端都需要安装同一种加载器的模组。
 2. 将对应版本的 JAR 放入游戏目录的 `mods` 文件夹。
 3. 在工作台合成画框：木棍围住玻璃板（3×3 每格都要放材料），也可以输入 `/give @s picturewall:picture_frame` 获取。
 4. 将画框贴在完整的墙面上，右键打开设置。输入图片/GIF/MP4 直链，或点击“浏览文件”进入游戏内文件浏览器选择文件；也可以将文件完整路径粘贴到第二个输入框，再点“导入本地媒体”。点击“裁剪设置”进入预览，可拖动裁剪框或直接输入边缘百分比；侧栏还能调整行数和列数，预览不同画框数量与拼接布局，未放置的格子以灰色阴影显示（仅供预览，不会自动放置画框）。完成后点击“完成”和“保存”。
@@ -35,10 +51,20 @@
 需要 JDK 21。Windows 下运行：
 
 ```powershell
+# Fabric
 .\gradlew.bat build
+
+# Forge（需要 Gradle 9.3+ 与 ForgeGradle 7）
+gradle -p platforms/forge build
+
+# NeoForge（ModDevGradle）
+gradle -p platforms/neoforge build
+
+# Spigot / Paper / Leaf 插件
+gradle -p platforms/spigot build
 ```
 
-生成的模组位于 `build/libs`。
+生成的模组或插件位于各自工程的 `build/libs`。Forge 与 NeoForge 工程会自动内嵌 JCodec；Fabric 工程继续使用仓库原有的 Loom 配置。
 
 ## 开源协议
 
@@ -48,9 +74,24 @@
 
 # Picture Wall
 
-A Fabric mod for Minecraft 1.21.1 that adds a placeable picture frame. Right-click the frame to choose a local image, animated GIF, or MP4 video, or enter a direct HTTP(S) media URL.
+A Minecraft 1.21.1 picture-frame project with Fabric, Forge, and NeoForge mods plus a Spigot/Paper/Leaf server plugin. Right-click the frame to choose a local image, animated GIF, or MP4 video, or enter a direct HTTP(S) media URL.
 
-Downloads: get the matching jar from the [v1.5.13 release](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13): `picturewall-1.5.13.jar` for Minecraft 1.21.1 or `picturewall-1.5.13-mc1.20.1.jar` for Minecraft 1.20.1.
+Downloads: get the matching jar from the [v1.6.0 release](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.6.0): `picturewall-1.6.0.jar` for Fabric, `picturewall-forge-1.6.0-forge.jar` for Forge, `picturewall-neoforge-1.6.0-neoforge.jar` for NeoForge, and `picturewall-spigot-1.6.0-spigot.jar` for Spigot/Paper/Leaf. The Minecraft 1.20.1 Fabric build remains available from the [v1.5.13 release](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13) as `picturewall-1.5.13-mc1.20.1.jar`.
+
+### Loaders
+
+- **Fabric**: install `picturewall-1.6.0.jar` on the server and every client with Fabric Loader 0.16.10+ and Fabric API 0.110.0+1.21.1.
+- **Forge**: install `picturewall-forge-1.6.0-forge.jar` on the server and every client with Forge 1.21.1 (52.x). JCodec is bundled.
+- **NeoForge**: install `picturewall-neoforge-1.6.0-neoforge.jar` on the server and every client with NeoForge 1.21.1 (21.1.x). JCodec is bundled.
+- **Spigot / Paper / Leaf**: install `picturewall-spigot-1.6.0-spigot.jar` in the server's `plugins` folder. No client mod is required; it renders images with vanilla item frames and maps, so vanilla and modded clients can all see them.
+
+### Spigot / Paper / Leaf plugin usage
+
+1. Place an item frame on any horizontal wall.
+2. Look at the frame and run `/picturewall set <image-url> [columns] [rows]` (alias `/pw`), for example `/picturewall set https://example.com/wallpaper.png 3 2`. The plugin places invisible fixed item frames around it and splits the image across maps.
+3. Use `/picturewall remove`, `/picturewall list`, and `/picturewall reload` to manage displays and reload `plugins/PictureWall/config.yml`.
+4. The plugin supports HTTP/HTTPS still images and animated GIFs (cycling map items), with limits configured by `max-columns`, `max-rows`, `max-frames`, `max-download-bytes`, `max-total-maps`, `animation-tick-interval`, and `allowed-schemes`. Displays persist in `plugins/PictureWall/displays.yml`.
+5. The server plugin renders with maps and is intended for still images and GIFs. Local file import and MP4/HLS/DASH playback require a Fabric, Forge, or NeoForge server with the matching client mod.
 
 Crafting recipes are illustrated in the screenshots above. The Frame Linker currently uses the vanilla brush icon.
 
@@ -76,9 +117,12 @@ Use JDK 21:
 
 ```text
 gradlew.bat build
+gradle -p platforms/forge build
+gradle -p platforms/neoforge build
+gradle -p platforms/spigot build
 ```
 
-The remapped mod jar is created under `build/libs`.
+The remapped mod jar and loader/plugin jars are created under the respective `build/libs` directories.
 
 ## License
 

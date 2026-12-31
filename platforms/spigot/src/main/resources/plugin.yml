@@ -1,0 +1,19 @@
+name: PictureWall
+main: com.rong.picturewall.spigot.PictureWallPlugin
+version: 1.6.0-spigot
+api-version: '1.21'
+author: TangYuxin1230
+description: Display custom images and animated GIFs using item frames and maps on Spigot/Paper/Leaf servers.
+commands:
+  picturewall:
+    description: Manage PictureWall displays
+    usage: /picturewall <set|remove|list|reload>
+    aliases: [pw]
+    permission: picturewall.use
+permissions:
+  picturewall.use:
+    description: Use PictureWall commands
+    default: op
+  picturewall.admin:
+    description: Reload PictureWall
+    default: op

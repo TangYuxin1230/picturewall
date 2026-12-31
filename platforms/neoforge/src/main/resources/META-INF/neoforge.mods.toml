@@ -1,0 +1,24 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+
+[[mods]]
+modId="picturewall"
+version="1.6.0-neoforge"
+displayName="Picture Wall"
+authors="TangYuxin1230"
+description='''展示自定义图片、动画 GIF 与 MP4/HLS/DASH 视频的画框模组。'''
+
+[[dependencies.picturewall]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.0,)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.picturewall]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"
