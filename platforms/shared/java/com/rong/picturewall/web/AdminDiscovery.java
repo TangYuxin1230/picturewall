@@ -18,8 +18,18 @@ public final class AdminDiscovery {
   private static final String APP = "PictureWall";
   private static final String FOLDER = "PictureWall";
   private static final String FILE = "bridge.json";
+  private static volatile String currentJson;
 
   private AdminDiscovery() {
+  }
+
+  /**
+   * In-memory copy of the current singleplayer bridge info, served only to
+   * loopback requests on the local admin panel so the desktop client can
+   * auto-connect by port even without reading the bridge file.
+   */
+  public static String currentJson() {
+    return currentJson;
   }
 
   public static Path bridgeFile() {
@@ -88,12 +98,14 @@ public final class AdminDiscovery {
         Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
       }
       restrictFile(file);
+      currentJson = json;
     } catch (IOException | RuntimeException exception) {
       logger.warning("Could not publish Picture Wall desktop bridge file: " + exception.getMessage());
     }
   }
 
   public static void clear(Logger logger) {
+    currentJson = null;
     try {
       Files.deleteIfExists(bridgeFile());
     } catch (IOException | RuntimeException exception) {

@@ -29,7 +29,7 @@ import net.minecraftforge.event.server.ServerStoppingEvent;
 
 public final class PictureWallWebAdmin {
    private static final Logger WEB_LOG = Logger.getLogger("picturewall-web");
-   private static final String VERSION = "1.8.0";
+   private static final String VERSION = "1.8.1";
    private static final String PLATFORM = "Forge";
    private static AdminWebServer webServer;
    private static AdminConfig config;

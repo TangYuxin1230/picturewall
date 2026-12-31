@@ -84,9 +84,12 @@ function writeJson(file, value) {
 
 function loadSettings() {
   const raw = readJson(settingsFile(), {});
+  const rawRange = typeof raw.portScanRange === 'string' ? raw.portScanRange.trim() : '';
   return {
     autoRefreshSeconds: Number.isFinite(raw.autoRefreshSeconds) ? raw.autoRefreshSeconds : 5,
     autoConnect: raw.autoConnect !== false,
+    portScan: raw.portScan !== false,
+    portScanRange: rawRange || '8765-8775',
     lastConnection: raw.lastConnection && typeof raw.lastConnection === 'object' ? raw.lastConnection : null,
     savedConnections: Array.isArray(raw.savedConnections) ? raw.savedConnections : [],
     knownGameDirs: Array.isArray(raw.knownGameDirs) ? raw.knownGameDirs.filter((item) => typeof item === 'string') : []
@@ -176,10 +179,10 @@ function candidateFromValues(values) {
   };
 }
 
-async function probeHealth(baseUrl) {
+async function probeHealth(baseUrl, timeoutMs = 1200) {
   try {
     const response = await fetch(new URL('/api/health', baseUrl), {
-      signal: AbortSignal.timeout(1200)
+      signal: AbortSignal.timeout(timeoutMs)
     });
     if (!response.ok) {
       return null;
@@ -192,6 +195,77 @@ async function probeHealth(baseUrl) {
   } catch {
     return null;
   }
+}
+
+function parsePortScanRange(range) {
+  const ports = new Set();
+  if (typeof range !== 'string') {
+    return [];
+  }
+  for (const part of range.split(/[,\s，]+/)) {
+    const trimmed = part.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const match = trimmed.match(/^(\d+)(?:\s*[-~]\s*(\d+))?$/);
+    if (!match) {
+      continue;
+    }
+    const start = Number.parseInt(match[1], 10);
+    const end = Number.parseInt(match[2] || match[1], 10);
+    if (!Number.isInteger(start) || !Number.isInteger(end)) {
+      continue;
+    }
+    const from = Math.max(1, Math.min(start, end));
+    const to = Math.min(65535, Math.max(start, end));
+    for (let port = from; port <= to && ports.size < 64; port += 1) {
+      ports.add(port);
+    }
+  }
+  return [...ports];
+}
+
+async function probePortForBridge(port) {
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const health = await probeHealth(baseUrl, 450);
+  if (!health) {
+    return null;
+  }
+  let bridge = null;
+  try {
+    const response = await fetch(new URL('/api/bridge', baseUrl), {
+      signal: AbortSignal.timeout(650)
+    });
+    if (response.ok) {
+      const data = await response.json();
+      if (data && data.app === 'PictureWall' && data.token) {
+        bridge = data;
+      }
+    }
+  } catch {
+    return null;
+  }
+  if (!bridge) {
+    return null;
+  }
+  return candidateFromValues({
+    source: 'port',
+    host: '127.0.0.1',
+    port,
+    token: bridge.token,
+    platform: bridge.platform,
+    version: health.version || bridge.version,
+    minecraftVersion: bridge.minecraftVersion,
+    world: bridge.world,
+    gameDir: bridge.gameDir,
+    mediaDir: bridge.mediaDir,
+    configPath: bridge.configPath,
+    singleplayer: true,
+    pid: bridge.pid,
+    updatedAt: Date.now(),
+    online: true,
+    name: `端口 ${port} · ${bridge.world || bridge.platform || 'Picture Wall'}`
+  });
 }
 
 function processAlive(pid) {
@@ -325,8 +399,40 @@ async function discoverCandidates() {
     }
   }
 
+  if (settings.portScan !== false) {
+    const ports = new Set(parsePortScanRange(settings.portScanRange));
+    const rememberLocalPort = (value) => {
+      const port = Number.parseInt(value, 10);
+      if (Number.isInteger(port) && port > 0 && port < 65536) {
+        ports.add(port);
+      }
+    };
+    if (bridge) {
+      rememberLocalPort(bridge.port);
+    }
+    if (settings.lastConnection && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/i.test(settings.lastConnection.baseUrl || '')) {
+      rememberLocalPort(settings.lastConnection.port);
+    }
+    for (const saved of settings.savedConnections || []) {
+      if (saved && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/i.test(saved.baseUrl || '')) {
+        rememberLocalPort(saved.port);
+      }
+    }
+    const probed = await Promise.all([...ports].slice(0, 64).map((port) => probePortForBridge(port)));
+    for (const candidate of probed) {
+      if (candidate) {
+        candidates.push(candidate);
+      }
+    }
+  }
+
   const unique = new Map();
-  candidates.sort((a, b) => Number(b.online) - Number(a.online) || (b.updatedAt || 0) - (a.updatedAt || 0));
+  const sourcePriority = { bridge: 0, port: 1, manual: 2, saved: 3, gameDir: 4 };
+  candidates.sort((a, b) =>
+    Number(b.online) - Number(a.online) ||
+    (sourcePriority[a.source] ?? 9) - (sourcePriority[b.source] ?? 9) ||
+    (b.updatedAt || 0) - (a.updatedAt || 0)
+  );
   for (const candidate of candidates) {
     const key = `${candidate.baseUrl}|${candidate.token}`;
     if (!unique.has(key)) {

@@ -145,7 +145,7 @@
       <h1>把画框管理，<br><span class="text-amber">搬进桌面。</span></h1>
       <p class="hero-lead">连接正在运行的单机存档，实时管理画框、裁剪布局与本地媒体。进入存档后自动发现，像 Linker 一样衔接游戏与桌面工作流。</p>
       <div class="hero-points">
-        <div class="hero-point"><span class="point-icon"><svg><use href="#i-wifi"></use></svg></span><div><strong>自动发现</strong><span>检测单机世界写入的本地桥接信息</span></div></div>
+        <div class="hero-point"><span class="point-icon"><svg><use href="#i-wifi"></use></svg></span><div><strong>自动发现</strong><span>检测桥接文件与本机端口，自动连接单机模组</span></div></div>
         <div class="hero-point"><span class="point-icon"><svg><use href="#i-frame"></use></svg></span><div><strong>实时管理</strong><span>在线修改画面、裁剪与画框组</span></div></div>
         <div class="hero-point"><span class="point-icon"><svg><use href="#i-media"></use></svg></span><div><strong>本地媒体库</strong><span>拖入图片、GIF、MP4 即可应用到画框</span></div></div>
       </div>
@@ -158,7 +158,7 @@
       <div class="connect-card-head">
         <div>
           <h2>连接游戏</h2>
-          <p>自动检测正在运行的单机存档</p>
+          <p>自动检测运行中的单机存档 · 支持桥接文件与端口发现</p>
         </div>
         <button id="landingRefresh" class="icon-btn" title="重新检测" aria-label="重新检测">
           <svg><use href="#i-refresh"></use></svg>
@@ -186,13 +186,13 @@
         </div>
       </form>
       <div class="connect-card-foot">
-        <span class="foot-hint"><svg><use href="#i-info"></use></svg> 令牌位于 config/picturewall-web.properties</span>
+        <span class="foot-hint"><svg><use href="#i-info"></use></svg> 自动扫描端口 8765-8775（可在设置中修改）</span>
         <button id="landingChooseDirLink" class="link-btn">选择游戏目录</button>
       </div>
     </div>
   </div>
   <div class="landing-bottom">
-    <span>Picture Wall Desktop · v<span id="landingVersion">1.8.0</span></span>
+    <span>Picture Wall Desktop · v<span id="landingVersion">1.8.1</span></span>
     <span>单机世界本地管理台</span>
   </div>
 </div>
@@ -229,7 +229,7 @@
     </div>
     <div class="sidebar-foot">
       <button id="openWebPanelBtn" class="side-link"><svg><use href="#i-external"></use></svg><span>浏览器管理面板</span></button>
-      <span class="version">Desktop v<span id="appVersion">1.8.0</span></span>
+      <span class="version">Desktop v<span id="appVersion">1.8.1</span></span>
     </div>
   </aside>
 

@@ -7,6 +7,7 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -167,6 +168,24 @@ public final class AdminWebServer {
         return;
       }
       sendJson(exchange, 200, "{\"ok\":true,\"app\":\"PictureWall\",\"version\":" + quote(this.version) + "}");
+      return;
+    }
+    if ("/api/bridge".equals(path)) {
+      if (!"GET".equals(method) && !"HEAD".equals(method)) {
+        sendJson(exchange, 405, messageJson(false, "只支持 GET 请求"));
+        return;
+      }
+      InetAddress remote = exchange.getRemoteAddress() == null ? null : exchange.getRemoteAddress().getAddress();
+      if (remote == null || !remote.isLoopbackAddress()) {
+        sendJson(exchange, 403, messageJson(false, "桥接信息仅允许本机访问"));
+        return;
+      }
+      String info = AdminDiscovery.currentJson();
+      if (info == null) {
+        sendJson(exchange, 404, "{\"ok\":false,\"error\":\"not_singleplayer\",\"message\":\"当前没有运行中的单机世界桥接信息\"}");
+        return;
+      }
+      sendJson(exchange, 200, info);
       return;
     }
     if (!this.authorized(exchange)) {

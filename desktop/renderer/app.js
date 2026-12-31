@@ -301,7 +301,7 @@
         <div class="detected-empty">
           ${icon('wifi-off')}
           <strong>等待单机世界启动</strong>
-          <span>进入 Minecraft 单机存档后，这里会自动出现连接卡片</span>
+          <span>进入 Minecraft 单机存档后，会自动通过桥接文件或本机端口出现连接卡片</span>
         </div>`;
     }
     return state.candidates.map((candidate) => {
@@ -745,7 +745,7 @@
     $('#navDisplayCount').textContent = String(displayCount);
     const mediaCount = state.media.loaded ? state.media.entries.length : '';
     $('#navMediaCount').textContent = mediaCount === '' ? '' : String(mediaCount);
-    $('#appVersion').textContent = state.info?.version || server.version || '1.8.0';
+    $('#appVersion').textContent = state.info?.version || server.version || '1.8.1';
   }
 
   function navigate(view) {
@@ -1985,7 +1985,7 @@
               <div class="panel-body">
                 <div class="help-list">
                   <div class="help-step"><span class="help-num">1</span><div><strong>先进入单机存档</strong><span>模组只会在单人世界运行时写入桥接文件；停留在标题界面不会启动面板。</span></div></div>
-                  <div class="help-step"><span class="help-num">2</span><div><strong>使用 1.8.0 模组</strong><span>客户端应用通过 <span class="mono">%APPDATA%/PictureWall/bridge.json</span> 发现游戏，由模组首次启动时生成。</span></div></div>
+                  <div class="help-step"><span class="help-num">2</span><div><strong>使用 1.8.1 模组</strong><span>客户端既会读取 <span class="mono">%APPDATA%/PictureWall/bridge.json</span>，也会自动扫描本机 <span class="mono">127.0.0.1</span> 端口读取 <span class="mono">/api/bridge</span>，无需手动配置也能连接。</span></div></div>
                   <div class="help-step"><span class="help-num">3</span><div><strong>端口被占用或已禁用</strong><span>检查 <span class="mono">config/picturewall-web.properties</span> 中的 <span class="mono">enabled</span> 与 <span class="mono">port</span>，修改后重新进入存档。</span></div></div>
                 </div>
               </div>
@@ -2058,6 +2058,18 @@
                     </div>
                     <button class="switch ${settings.autoConnect !== false ? 'on' : ''}" data-act="toggle-auto-connect" role="switch" aria-checked="${settings.autoConnect !== false}" aria-label="自动连接"></button>
                   </div>
+                  <div class="toggle-row">
+                    <div class="toggle-text">
+                      <strong>通过端口自动连接</strong>
+                      <span>扫描本机 127.0.0.1 端口，读取单机模组的本地桥接信息并自动连接</span>
+                    </div>
+                    <button class="switch ${settings.portScan !== false ? 'on' : ''}" data-act="toggle-port-scan" role="switch" aria-checked="${settings.portScan !== false}" aria-label="端口自动连接"></button>
+                  </div>
+                  <label class="field">
+                    <span>扫描端口 / 范围</span>
+                    <input id="settingPortRange" type="text" value="${escapeHtml(settings.portScanRange || '8765-8775')}" placeholder="8765-8775 或 8765,8780" autocomplete="off" spellcheck="false">
+                  </label>
+                  <p style="margin:0;font-size:11.5px;color:var(--faint);line-height:1.65">默认扫描 8765-8775，最多 64 个端口。可填单个端口、范围（如 8765-8775）或逗号分隔的多个端口；修改后返回连接页会自动重新检测。</p>
                 </div>
               </div>
             </section>
@@ -2095,11 +2107,11 @@
             <section class="panel-card">
               <div class="panel-head">
                 <div><h3>${icon('info')}关于桌面客户端</h3><p>Picture Wall Desktop</p></div>
-                <span class="badge badge-amber">v${escapeHtml(info.version || '1.8.0')}</span>
+                <span class="badge badge-amber">v${escapeHtml(info.version || '1.8.1')}</span>
               </div>
               <div class="panel-body">
                 <div class="kv-list">
-                  <div class="kv-row"><span class="kv-key">客户端版本</span><span class="kv-value amber">${escapeHtml(info.version || '1.8.0')}</span></div>
+                  <div class="kv-row"><span class="kv-key">客户端版本</span><span class="kv-value amber">${escapeHtml(info.version || '1.8.1')}</span></div>
                   <div class="kv-row"><span class="kv-key">Electron</span><span class="kv-value">${escapeHtml(info.electron || '—')}</span></div>
                   <div class="kv-row"><span class="kv-key">Chromium</span><span class="kv-value">${escapeHtml(info.chrome || '—')}</span></div>
                   <div class="kv-row"><span class="kv-key">系统</span><span class="kv-value">${escapeHtml(`${info.platform || ''} ${info.arch || ''}`.trim())}</span></div>
@@ -2138,6 +2150,22 @@
       updateRefreshStatus();
       toast('自动刷新设置已保存', 'success');
     });
+    const portRange = $('#settingPortRange');
+    if (portRange) {
+      const saveRange = async () => {
+        const value = portRange.value.trim() || '8765-8775';
+        portRange.value = value;
+        state.settings = await window.pw.saveSettings({ portScanRange: value });
+        toast('端口扫描范围已保存', 'success');
+      };
+      portRange.addEventListener('change', saveRange);
+      portRange.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          portRange.blur();
+        }
+      });
+    }
   }
 
   /* ----------------------------------------------------------------------- */
@@ -2214,7 +2242,7 @@
         </div>
         <div class="modal-body">
           <div class="help-list">
-            <div class="help-step"><span class="help-num">1</span><div><strong>安装 1.8.0 模组并进入存档</strong><span>把对应加载器的 Picture Wall 模组放入 Minecraft 实例的 mods 目录，启动游戏并进入任意单机存档。</span></div></div>
+            <div class="help-step"><span class="help-num">1</span><div><strong>安装 1.8.1 模组并进入存档</strong><span>把对应加载器的 Picture Wall 模组放入 Minecraft 实例的 mods 目录，启动游戏并进入任意单机存档。</span></div></div>
             <div class="help-step"><span class="help-num">2</span><div><strong>等待自动发现</strong><span>模组启动管理面板后会在 <span class="mono">${escapeHtml(info.bridgeFile || '%APPDATA%/PictureWall/bridge.json')}</span> 写入本地桥接信息，客户端会立即出现「运行中」卡片。</span></div></div>
             <div class="help-step"><span class="help-num">3</span><div><strong>手动读取游戏目录</strong><span>如果自动发现没有出现，点击「选择游戏目录」选中包含 <span class="mono">config/picturewall-web.properties</span> 的目录（例如 <span class="mono">.minecraft</span> 或版本隔离目录），客户端会读取地址、端口与令牌。</span></div></div>
             <div class="help-step"><span class="help-num">4</span><div><strong>或者手动输入令牌</strong><span>打开 <span class="mono">config/picturewall-web.properties</span>，将 <span class="mono">host</span>、<span class="mono">port</span> 与 <span class="mono">token</span> 填入连接卡片即可。</span></div></div>
@@ -2434,6 +2462,14 @@
         element.classList.toggle('on', next);
         element.setAttribute('aria-checked', String(next));
         toast(next ? '已开启自动连接' : '已关闭自动连接', 'success');
+        break;
+      }
+      case 'toggle-port-scan': {
+        const next = !(state.settings.portScan !== false);
+        state.settings = await window.pw.saveSettings({ portScan: next });
+        element.classList.toggle('on', next);
+        element.setAttribute('aria-checked', String(next));
+        toast(next ? '已开启端口自动连接' : '已关闭端口自动连接', 'success');
         break;
       }
       case 'reset-connections': {
