@@ -16,6 +16,8 @@ public final class AdminDisplay {
   public final int rows;
   public final int frameCount;
   public final String group;
+  public final String facing;
+  public final String cells;
 
   public AdminDisplay(
       String id,
@@ -34,6 +36,28 @@ public final class AdminDisplay {
       int frameCount,
       String group
   ) {
+    this(id, kind, world, x, y, z, source, cropLeft, cropTop, cropRight, cropBottom, columns, rows, frameCount, group, "", "");
+  }
+
+  public AdminDisplay(
+      String id,
+      String kind,
+      String world,
+      int x,
+      int y,
+      int z,
+      String source,
+      int cropLeft,
+      int cropTop,
+      int cropRight,
+      int cropBottom,
+      int columns,
+      int rows,
+      int frameCount,
+      String group,
+      String facing,
+      String cells
+  ) {
     this.id = id;
     this.kind = kind;
     this.world = world;
@@ -49,6 +73,8 @@ public final class AdminDisplay {
     this.rows = rows;
     this.frameCount = frameCount;
     this.group = group == null ? "" : group;
+    this.facing = facing == null ? "" : facing;
+    this.cells = cells == null ? "" : cells;
   }
 
   public boolean hasImage() {

@@ -4,7 +4,7 @@ license="MIT"
 
 [[mods]]
 modId="picturewall"
-version="1.8.2-neoforge"
+version="1.8.3-neoforge"
 displayName="Picture Wall"
 authors="TangYuxin1230"
 description='''展示自定义图片、动画 GIF 与 MP4/HLS/DASH 视频的画框模组。'''

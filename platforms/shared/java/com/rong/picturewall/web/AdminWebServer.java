@@ -467,6 +467,8 @@ public final class AdminWebServer {
       builder.append("\"rows\":").append(display.rows).append(',');
       builder.append("\"frameCount\":").append(display.frameCount).append(',');
       builder.append("\"group\":").append(quote(display.group)).append(',');
+      builder.append("\"facing\":").append(quote(display.facing)).append(',');
+      builder.append("\"cells\":").append(quote(display.cells)).append(',');
       builder.append("\"hasImage\":").append(display.hasImage());
       builder.append('}');
     }

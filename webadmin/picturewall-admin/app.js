@@ -92,6 +92,8 @@
     let extra = "";
     if (display.kind === "map") {
       extra = `<span class="head-note">${escapeHtml(display.frameCount)} 个展示框</span>`;
+    } else if (Number(display.frameCount) > 1) {
+      extra = `<span class="badge badge-group">${display.group ? "联动 · " : "自动布局 · "}${escapeHtml(display.frameCount)} 个画框</span>`;
     } else if (display.group) {
       extra = `<span class="badge badge-group" title="${escapeHtml(display.group)}">联动</span>`;
     }
@@ -250,8 +252,8 @@
     if (!state) return;
     const server = state.server;
     const panel = state.panel || {};
-    $("sideVersion").textContent = `v${server.version || "1.8.2"}`;
-    $("serverVersion").textContent = server.version || "1.8.2";
+    $("sideVersion").textContent = `v${server.version || "1.8.3"}`;
+    $("serverVersion").textContent = server.version || "1.8.3";
     $("platformPill").textContent = server.platform || "Picture Wall";
     $("navDisplayCount").textContent = String(server.frameCount || (state.displays ? state.displays.length : 0));
     renderDashboard();
@@ -325,14 +327,14 @@
       if (filter === "with-image" && !display.hasImage) return false;
       if (filter === "empty" && display.hasImage) return false;
       if (!search) return true;
-      const haystack = `${display.world} ${display.x} ${display.y} ${display.z} ${display.source} ${display.id}`.toLowerCase();
+      const haystack = `${display.world} ${display.x} ${display.y} ${display.z} ${display.source} ${display.id} ${display.facing || ""} ${display.columns}x${display.rows}`.toLowerCase();
       return haystack.includes(search);
     });
 
     const total = displays.length;
     $("displayCountNote").textContent = filtered.length === total
-      ? `共 ${total} 个画框`
-      : `显示 ${filtered.length} / ${total} 个画框`;
+      ? `共 ${total} 个布局组`
+      : `显示 ${filtered.length} / ${total} 个布局组`;
 
     const body = $("displayRows");
     const empty = $("displaysEmpty");
@@ -364,7 +366,7 @@
       : `编辑 <code>config/picturewall-web.properties</code> 中的 <code>port</code> 与 <code>host</code>，保存后重启服务器生效。`;
 
     const aboutRows = [
-      ["插件 / 模组版本", `v${server.version || "1.8.2"}`],
+      ["插件 / 模组版本", `v${server.version || "1.8.3"}`],
       ["平台", server.platform || "-"],
       ["Minecraft", server.minecraftVersion || "-"],
       ["画框数量", String(server.frameCount)],

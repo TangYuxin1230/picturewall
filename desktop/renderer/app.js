@@ -525,7 +525,7 @@
     }
     if (!candidate.token || candidate.needsToken) {
       state.landingBusy = false;
-      showManualError(`检测到端口 ${candidate.port || ''} 上的 Picture Wall，但该模组未提供本地桥接令牌。请输入 config/picturewall-web.properties 中的访问令牌，或升级到 Picture Wall 1.8.2 模组以支持端口自动连接。`);
+      showManualError(`检测到端口 ${candidate.port || ''} 上的 Picture Wall，但该模组未提供本地桥接令牌。请输入 config/picturewall-web.properties 中的访问令牌，或升级到 Picture Wall 1.8.2 及以上模组以支持端口自动连接。`);
       if (!auto) {
         toast('该端口需要访问令牌', 'error');
       }
@@ -786,7 +786,7 @@
     $('#navDisplayCount').textContent = String(displayCount);
     const mediaCount = state.media.loaded ? state.media.entries.length : '';
     $('#navMediaCount').textContent = mediaCount === '' ? '' : String(mediaCount);
-    $('#appVersion').textContent = state.info?.version || server.version || '1.8.2';
+    $('#appVersion').textContent = state.info?.version || server.version || '1.8.3';
   }
 
   function navigate(view) {
@@ -814,7 +814,8 @@
       return;
     }
     if (state.currentView === 'displays' && server) {
-      $('#pageSubtitle').textContent = `共 ${state.displays.length} 个画框 · ${server.canRemoveDisplays ? '支持删除画框组' : '画框方块由游戏内管理'}`;
+      const totalFrames = Number(server.frameCount) || state.displays.reduce((sum, display) => sum + Math.max(1, Number(display.frameCount) || 1), 0);
+      $('#pageSubtitle').textContent = `共 ${state.displays.length} 个布局组 · ${totalFrames} 个画框 · ${server.canRemoveDisplays ? '支持删除画框组' : '画框方块由游戏内管理'}`;
       return;
     }
     if (state.currentView === 'media' && state.media.dir) {
@@ -870,8 +871,10 @@
   function renderDashboardView() {
     const server = state.snapshot.server || {};
     const displays = state.displays;
-    const withImage = displays.filter((display) => display.hasImage).length;
-    const frameCount = Number(server.frameCount) || displays.length;
+    const withImage = displays
+      .filter((display) => display.hasImage)
+      .reduce((sum, display) => sum + Math.max(1, Number(display.frameCount) || 1), 0);
+    const frameCount = Number(server.frameCount) || displays.reduce((sum, display) => sum + Math.max(1, Number(display.frameCount) || 1), 0);
     const linkedGroups = Number(server.linkedGroups) || 0;
     const percent = frameCount > 0 ? Math.round((withImage / frameCount) * 100) : 0;
     const players = Array.isArray(server.players) ? server.players : [];
@@ -902,7 +905,7 @@
             </div>
             <div class="stat-label">画框总数</div>
             <div class="stat-value">${frameCount}</div>
-            <div class="stat-sub">${linkedGroups} 个联动分组</div>
+            <div class="stat-sub">${displays.length} 个布局组 · ${linkedGroups} 个联动分组</div>
           </div>
           <div class="stat-card">
             <div class="stat-top">
@@ -966,7 +969,7 @@
                   <h3>${icon('frame')}画框概览</h3>
                   <p>显示前 ${recent.length} 个画框，点击即可编辑</p>
                 </div>
-                <button class="link-btn" data-act="goto" data-view="displays">查看全部 ${displays.length} 个</button>
+                <button class="link-btn" data-act="goto" data-view="displays">查看全部 ${displays.length} 个布局组</button>
               </div>
               <div class="panel-body">
                 ${recent.length > 0 ? `<div class="preview-stack">${previewHtml}</div>` : previewHtml}
@@ -1020,7 +1023,7 @@
         <div class="mini-thumb">${thumb}</div>
         <div class="mini-info">
           <strong>${escapeHtml(display.hasImage ? sourceLabel(display.source) : '空画框')}</strong>
-          <span>${escapeHtml(worldLabel(display.world))} · ${display.x}, ${display.y}, ${display.z}${display.group ? ' · 联动画框组' : ''}</span>
+          <span>${escapeHtml(worldLabel(display.world))} · ${display.x}, ${display.y}, ${display.z}${Number(display.frameCount) > 1 ? ` · ${display.frameCount} 格布局` : ''}${display.group ? ' · 联动画框组' : ''}</span>
         </div>
         ${icon('chevron')}
       </div>`;
@@ -1039,6 +1042,9 @@
       if (state.displayFilter === 'empty' && display.hasImage) {
         return false;
       }
+      if (state.displayFilter === 'layout' && !(Number(display.columns) > 1 || Number(display.rows) > 1 || Number(display.frameCount) > 1)) {
+        return false;
+      }
       if (state.displayFilter === 'group' && !display.group) {
         return false;
       }
@@ -1050,6 +1056,8 @@
         display.world,
         `${display.x}, ${display.y}, ${display.z}`,
         display.group,
+        display.facing,
+        `${display.columns}x${display.rows}`,
         kindLabel(display.kind)
       ].join(' ').toLowerCase();
       return haystack.includes(query);
@@ -1061,14 +1069,15 @@
       { key: 'all', label: '全部' },
       { key: 'filled', label: '有画面' },
       { key: 'empty', label: '空画框' },
+      { key: 'layout', label: '多格布局' },
       { key: 'group', label: '联动组' }
     ];
     return `
       <div class="displays-page">
         <div class="page-head">
           <div>
-            <h2>世界中的画框</h2>
-            <p>支持在线修改来源、裁剪，以及清空画面或删除地图画框组</p>
+            <h2>世界中的画框布局</h2>
+            <p>自动获取游戏内画框布局、朝向与画面配置，可修改并同步整个布局组</p>
           </div>
           <div class="head-actions">
             <button class="btn btn-ghost btn-sm" data-act="refresh-state">${icon('refresh')}刷新</button>
@@ -1077,7 +1086,7 @@
         <div class="toolbar">
           <div class="search-box">
             ${icon('search')}
-            <input id="displaySearch" type="text" placeholder="搜索来源、坐标、世界或联动组…" value="${escapeHtml(state.displayQuery)}" autocomplete="off">
+            <input id="displaySearch" type="text" placeholder="搜索来源、坐标、世界、朝向或联动组…" value="${escapeHtml(state.displayQuery)}" autocomplete="off">
           </div>
           <div class="segmented" id="displayFilters">
             ${filters.map((item) => `<button class="${state.displayFilter === item.key ? 'active' : ''}" data-act="filter-displays" data-filter="${item.key}">${item.label}</button>`).join('')}
@@ -1090,7 +1099,7 @@
 
   function displayCountLabel() {
     const list = filteredDisplays();
-    return `显示 ${list.length} / ${state.displays.length} 个`;
+    return `显示 ${list.length} / ${state.displays.length} 个布局组`;
   }
 
   function displaysGridHtml() {
@@ -1113,16 +1122,59 @@
     return list.map((display) => displayCardHtml(display)).join('');
   }
 
+  function facingLabel(facing) {
+    const key = String(facing || '').toLowerCase();
+    const labels = { north: '朝北', south: '朝南', east: '朝东', west: '朝西' };
+    return labels[key] || '';
+  }
+
   function layoutCells(display) {
-    const columns = Math.max(1, Math.min(8, Number(display.columns) || 1));
-    const rows = Math.max(1, Math.min(8, Number(display.rows) || 1));
-    const total = Math.min(64, columns * rows);
-    const filled = Math.min(total, Math.max(1, Number(display.frameCount) || 1));
-    let cells = '';
-    for (let index = 0; index < total; index += 1) {
-      cells += `<span class="layout-cell ${index < filled ? '' : 'placeholder'}"></span>`;
+    const actualColumns = Math.max(1, Number(display.columns) || 1);
+    const actualRows = Math.max(1, Number(display.rows) || 1);
+    const columns = Math.min(actualColumns, 12);
+    const rows = Math.min(actualRows, 12);
+    const total = columns * rows;
+    const actualTotal = actualColumns * actualRows;
+    const frameCount = Math.max(1, Number(display.frameCount) || 1);
+    const mask = typeof display.cells === 'string' ? display.cells : '';
+    const hasMask = mask.length === actualTotal && /^[01]+$/.test(mask);
+    let filled = 0;
+    let placedTotal = 0;
+    if (hasMask) {
+      for (let index = 0; index < mask.length; index += 1) {
+        if (mask[index] === '1') {
+          placedTotal += 1;
+        }
+      }
+    } else {
+      placedTotal = Math.min(actualTotal, frameCount);
     }
-    return { columns, rows, total, filled, html: cells };
+    let html = '';
+    for (let row = 0; row < rows; row += 1) {
+      for (let column = 0; column < columns; column += 1) {
+        const actualIndex = row * actualColumns + column;
+        const occupied = hasMask
+          ? mask[actualIndex] === '1'
+          : actualIndex < Math.min(actualTotal, frameCount);
+        if (occupied) {
+          filled += 1;
+        }
+        html += `<span class="layout-cell ${occupied ? '' : 'placeholder'}"></span>`;
+      }
+    }
+    const truncated = columns < actualColumns || rows < actualRows;
+    return {
+      columns,
+      rows,
+      actualColumns,
+      actualRows,
+      total,
+      actualTotal,
+      filled,
+      placedTotal,
+      truncated,
+      html
+    };
   }
 
   function layoutPreviewHtml(display) {
@@ -1150,22 +1202,22 @@
               ${display.hasImage
                 ? '<span class="thumb-badge green">已设置</span>'
                 : '<span class="thumb-badge">未设置</span>'}
-              ${display.group ? '<span class="thumb-badge amber">联动</span>' : ''}
+              ${display.group ? '<span class="thumb-badge amber">联动</span>' : (Number(display.frameCount) > 1 ? '<span class="thumb-badge amber">布局</span>' : '')}
             </div>
           </div>
-          <div class="thumb-layout" title="${layout.columns} × ${layout.rows} 布局" style="grid-template-columns:repeat(${layout.columns}, 1fr)">${layout.html}</div>
+          <div class="thumb-layout" title="${layout.actualColumns} × ${layout.actualRows} 布局" style="grid-template-columns:repeat(${layout.columns}, 1fr)">${layout.html}</div>
         </div>
         <div class="display-card-body">
           <div class="display-title-row">
             <span class="display-title">${escapeHtml(sourceLabel(display.source))}</span>
             <span class="display-coords">${display.x}, ${display.y}, ${display.z}</span>
           </div>
-          <div class="display-source">${escapeHtml(worldLabel(display.world))} · ${escapeHtml(kindLabel(display.kind))}</div>
+          <div class="display-source">${escapeHtml(worldLabel(display.world))} · ${escapeHtml(kindLabel(display.kind))}${facingLabel(display.facing) ? ` · ${escapeHtml(facingLabel(display.facing))}` : ''}</div>
           <div class="display-meta-row">
-            <span class="meta-chip">${icon('grid')}${layout.columns} × ${layout.rows}</span>
-            ${display.group ? `<span class="meta-chip">${icon('layers')}联动组</span>` : ''}
+            <span class="meta-chip">${icon('grid')}${layout.actualColumns} × ${layout.actualRows}</span>
+            ${display.group ? `<span class="meta-chip">${icon('layers')}联动组</span>` : (Number(display.frameCount) > 1 ? `<span class="meta-chip">${icon('layers')}自动布局</span>` : '')}
             ${hasCrop ? `<span class="meta-chip">${icon('crop')}已裁剪</span>` : ''}
-            ${display.frameCount > 1 ? `<span class="meta-chip">${icon('frame')}${display.frameCount} 个画框</span>` : ''}
+            ${Number(display.frameCount) > 1 ? `<span class="meta-chip">${icon('frame')}${display.frameCount} 个画框</span>` : ''}
           </div>
         </div>
       </article>`;
@@ -1253,7 +1305,7 @@
         <div class="drawer-head">
           <div>
             <h2>编辑画框</h2>
-            <p>${escapeHtml(worldLabel(display.world))} · ${escapeHtml(kindLabel(display.kind))}${display.group ? ' · 联动画框组' : ''}</p>
+            <p>${escapeHtml(worldLabel(display.world))} · ${escapeHtml(kindLabel(display.kind))}${facingLabel(display.facing) ? ` · ${escapeHtml(facingLabel(display.facing))}` : ''}${display.group ? ' · 联动画框组' : (Number(display.frameCount) > 1 ? ' · 自动拼接布局' : '')}</p>
           </div>
           <button class="icon-btn" data-act="close-overlay" title="关闭" aria-label="关闭">${icon('x')}</button>
         </div>
@@ -1261,8 +1313,8 @@
           <div class="editor-info-grid">
             <div class="info-tile"><span>坐标</span><strong>${display.x}, ${display.y}, ${display.z}</strong></div>
             <div class="info-tile"><span>维度</span><strong>${escapeHtml(worldLabel(display.world))}</strong></div>
-            <div class="info-tile"><span>布局</span><strong>${layout.columns} × ${layout.rows} · ${display.frameCount || 1} 个画框</strong></div>
-            <div class="info-tile"><span>联动组</span><strong>${display.group ? '已联动' : '独立画框'}</strong></div>
+            <div class="info-tile"><span>布局</span><strong>${layout.actualColumns} × ${layout.actualRows} · ${display.frameCount || 1} 个画框${facingLabel(display.facing) ? ` · ${escapeHtml(facingLabel(display.facing))}` : ''}</strong></div>
+            <div class="info-tile"><span>同步范围</span><strong>${display.group ? '联动画框组' : (Number(display.frameCount) > 1 ? '自动拼接布局' : '独立画框')}</strong></div>
           </div>
 
           <div class="editor-section">
@@ -1298,9 +1350,11 @@
             <div class="layout-preview-wrap">
               ${layoutPreviewHtml(display)}
               <div class="layout-preview-caption">
-                <strong>${layout.columns} × ${layout.rows} 布局</strong>
-                实际放置 ${display.frameCount || 1} 个画框，共 ${layout.total} 格。
-                ${display.frameCount < layout.total ? '灰色方格为未放置区域。' : '所有格子均已放置。'}
+                <strong>${layout.actualColumns} × ${layout.actualRows} 布局 · ${layout.placedTotal} 个画框</strong>
+                实际放置 ${layout.placedTotal} 个画框，共 ${layout.actualTotal} 格。
+                ${layout.placedTotal < layout.actualTotal ? `灰色方格为未放置区域（${layout.actualTotal - layout.placedTotal} 格）。` : '所有格子均已放置。'}
+                ${layout.truncated ? ' 预览已按比例截断显示。' : ''}
+                <span class="layout-sync-note">${icon('layers')}保存时同步整个${display.group ? '联动画框组' : '布局组'}（${display.frameCount || 1} 个画框）。</span>
               </div>
             </div>
           </div>
@@ -1551,7 +1605,7 @@
     const display = findDisplay(state.drawer.displayId) || state.drawer.display;
     showConfirm({
       title: '清空画面？',
-      message: `将移除 ${worldLabel(display.world)} (${display.x}, ${display.y}, ${display.z}) 的画框画面${display.group ? '，并同步到整个联动组' : ''}。画框方块会保留。`,
+      message: `将移除 ${worldLabel(display.world)} (${display.x}, ${display.y}, ${display.z}) 的画框画面${display.group ? '，并同步到整个联动画框组' : (Number(display.frameCount) > 1 ? `，并同步到整个布局组（${display.frameCount} 个画框）` : '')}。画框方块会保留。`,
       confirmText: '清空画面',
       danger: true,
       onConfirm: async () => {
@@ -2037,7 +2091,7 @@
               <div class="panel-body">
                 <div class="help-list">
                   <div class="help-step"><span class="help-num">1</span><div><strong>先进入单机存档</strong><span>模组只会在单人世界运行时写入桥接文件；停留在标题界面不会启动面板。</span></div></div>
-                  <div class="help-step"><span class="help-num">2</span><div><strong>使用 1.8.2 模组</strong><span>客户端既会读取 <span class="mono">%APPDATA%/PictureWall/bridge.json</span>，也会自动扫描本机 <span class="mono">127.0.0.1</span> 端口读取 <span class="mono">/api/bridge</span>，无需手动配置也能连接。</span></div></div>
+                  <div class="help-step"><span class="help-num">2</span><div><strong>使用 1.8.3 模组</strong><span>客户端既会读取 <span class="mono">%APPDATA%/PictureWall/bridge.json</span>，也会自动扫描本机 <span class="mono">127.0.0.1</span> 端口读取 <span class="mono">/api/bridge</span>，无需手动配置也能连接。</span></div></div>
                   <div class="help-step"><span class="help-num">3</span><div><strong>端口被占用或已禁用</strong><span>检查 <span class="mono">config/picturewall-web.properties</span> 中的 <span class="mono">enabled</span> 与 <span class="mono">port</span>，修改后重新进入存档。</span></div></div>
                 </div>
               </div>
@@ -2159,11 +2213,11 @@
             <section class="panel-card">
               <div class="panel-head">
                 <div><h3>${icon('info')}关于桌面客户端</h3><p>Picture Wall Desktop</p></div>
-                <span class="badge badge-amber">v${escapeHtml(info.version || '1.8.2')}</span>
+                <span class="badge badge-amber">v${escapeHtml(info.version || '1.8.3')}</span>
               </div>
               <div class="panel-body">
                 <div class="kv-list">
-                  <div class="kv-row"><span class="kv-key">客户端版本</span><span class="kv-value amber">${escapeHtml(info.version || '1.8.2')}</span></div>
+                  <div class="kv-row"><span class="kv-key">客户端版本</span><span class="kv-value amber">${escapeHtml(info.version || '1.8.3')}</span></div>
                   <div class="kv-row"><span class="kv-key">Electron</span><span class="kv-value">${escapeHtml(info.electron || '—')}</span></div>
                   <div class="kv-row"><span class="kv-key">Chromium</span><span class="kv-value">${escapeHtml(info.chrome || '—')}</span></div>
                   <div class="kv-row"><span class="kv-key">系统</span><span class="kv-value">${escapeHtml(`${info.platform || ''} ${info.arch || ''}`.trim())}</span></div>
@@ -2294,7 +2348,7 @@
         </div>
         <div class="modal-body">
           <div class="help-list">
-            <div class="help-step"><span class="help-num">1</span><div><strong>安装 1.8.2 模组并进入存档</strong><span>把对应加载器的 Picture Wall 模组放入 Minecraft 实例的 mods 目录，启动游戏并进入任意单机存档。</span></div></div>
+            <div class="help-step"><span class="help-num">1</span><div><strong>安装 1.8.3 模组并进入存档</strong><span>把对应加载器的 Picture Wall 模组放入 Minecraft 实例的 mods 目录，启动游戏并进入任意单机存档。</span></div></div>
             <div class="help-step"><span class="help-num">2</span><div><strong>等待自动发现</strong><span>模组启动管理面板后会在 <span class="mono">${escapeHtml(info.bridgeFile || '%APPDATA%/PictureWall/bridge.json')}</span> 写入本地桥接信息，客户端会立即出现「运行中」卡片。</span></div></div>
             <div class="help-step"><span class="help-num">3</span><div><strong>手动读取游戏目录</strong><span>如果自动发现没有出现，点击「选择游戏目录」选中包含 <span class="mono">config/picturewall-web.properties</span> 的目录（例如 <span class="mono">.minecraft</span> 或版本隔离目录），客户端会读取地址、端口与令牌。</span></div></div>
             <div class="help-step"><span class="help-num">4</span><div><strong>或者手动输入令牌</strong><span>打开 <span class="mono">config/picturewall-web.properties</span>，将 <span class="mono">host</span>、<span class="mono">port</span> 与 <span class="mono">token</span> 填入连接卡片即可。</span></div></div>
@@ -2414,7 +2468,7 @@
           manualToken.focus();
           manualToken.scrollIntoView({ block: 'center', behavior: 'smooth' });
         }
-        showManualError(`检测到端口 ${port} 上的 Picture Wall，但该模组未提供本地桥接信息。请输入 config/picturewall-web.properties 中的访问令牌，或升级到 Picture Wall 1.8.2 模组。`);
+        showManualError(`检测到端口 ${port} 上的 Picture Wall，但该模组未提供本地桥接信息。请输入 config/picturewall-web.properties 中的访问令牌，或升级到 Picture Wall 1.8.2 及以上模组。`);
         break;
       }
       case 'goto':

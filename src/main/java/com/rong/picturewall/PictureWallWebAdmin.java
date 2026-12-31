@@ -3,19 +3,24 @@ package com.rong.picturewall;
 import com.rong.picturewall.web.AdminConfig;
 import com.rong.picturewall.web.AdminDiscovery;
 import com.rong.picturewall.web.AdminDisplay;
+import com.rong.picturewall.web.AdminLayout;
 import com.rong.picturewall.web.AdminPanelSource;
 import com.rong.picturewall.web.AdminSnapshot;
 import com.rong.picturewall.web.AdminWebServer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.block.BlockState;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -27,7 +32,7 @@ import java.util.logging.Logger;
 
 public final class PictureWallWebAdmin {
 	private static final Logger WEB_LOG = Logger.getLogger("picturewall-web");
-	private static final String VERSION = "1.8.2";
+	private static final String VERSION = "1.8.3";
 	private static final String PLATFORM = "Fabric";
 	private static AdminWebServer webServer;
 	private static AdminConfig config;
@@ -117,6 +122,123 @@ public final class PictureWallWebAdmin {
 		return world.getRegistryKey().getValue() + ":" + pos.getX() + ":" + pos.getY() + ":" + pos.getZ();
 	}
 
+	private static final int MAX_LAYOUT_FRAMES = 512;
+
+	private static List<PictureFrameBlockEntity> collectLayoutFrames(
+			ServerWorld world,
+			PictureFrameBlockEntity start,
+			Set<PictureFrameBlockEntity> visited
+	) {
+		String source = start.getSource();
+		String group = start.getLinkGroup();
+		if (source.isEmpty() && group.isEmpty()) {
+			if (visited != null) {
+				visited.add(start);
+			}
+			return List.of(start);
+		}
+		BlockPos origin = start.getPos().toImmutable();
+		BlockState originState = world.getBlockState(origin);
+		if (!originState.isOf(PictureWallMod.PICTURE_FRAME)) {
+			if (visited != null) {
+				visited.add(start);
+			}
+			return List.of(start);
+		}
+		Direction facing = originState.get(PictureFrameBlock.FACING);
+		ImageCrop crop = start.getCrop();
+		boolean matchLinkGroup = source.isEmpty();
+		Direction[] neighbors = facing.getAxis() == Direction.Axis.Z
+				? new Direction[]{Direction.EAST, Direction.WEST, Direction.UP, Direction.DOWN}
+				: new Direction[]{Direction.NORTH, Direction.SOUTH, Direction.UP, Direction.DOWN};
+		ArrayDeque<BlockPos> queue = new ArrayDeque<>();
+		Set<BlockPos> seen = new HashSet<>();
+		List<PictureFrameBlockEntity> members = new ArrayList<>();
+		queue.add(origin);
+		while (!queue.isEmpty() && members.size() < MAX_LAYOUT_FRAMES) {
+			BlockPos pos = queue.removeFirst();
+			if (!seen.add(pos) || !world.isChunkLoaded(pos)) {
+				continue;
+			}
+			BlockState state = world.getBlockState(pos);
+			if (!state.isOf(PictureWallMod.PICTURE_FRAME) || state.get(PictureFrameBlock.FACING) != facing) {
+				continue;
+			}
+			if (!(world.getBlockEntity(pos) instanceof PictureFrameBlockEntity frame) || frame.isRemoved()) {
+				continue;
+			}
+			if (!frame.getSource().equals(source) || !frame.getCrop().equals(crop)) {
+				continue;
+			}
+			if (matchLinkGroup && !frame.getLinkGroup().equals(group)) {
+				continue;
+			}
+			members.add(frame);
+			for (Direction direction : neighbors) {
+				BlockPos next = pos.offset(direction);
+				if (!seen.contains(next) && world.isChunkLoaded(next)) {
+					queue.addLast(next.toImmutable());
+				}
+			}
+		}
+		if (!queue.isEmpty() || members.isEmpty()) {
+			if (visited != null) {
+				visited.add(start);
+			}
+			return List.of(start);
+		}
+		if (visited != null) {
+			visited.addAll(members);
+		}
+		return members;
+	}
+
+	private static AdminDisplay displayForGroup(
+			ServerWorld world,
+			String worldKey,
+			List<PictureFrameBlockEntity> members
+	) {
+		PictureFrameBlockEntity first = members.get(0);
+		Direction facing = world.getBlockState(first.getPos()).get(PictureFrameBlock.FACING);
+		List<int[]> coordinates = new ArrayList<>(members.size());
+		for (PictureFrameBlockEntity member : members) {
+			BlockPos pos = member.getPos();
+			coordinates.add(new int[]{pos.getX(), pos.getY(), pos.getZ()});
+		}
+		AdminLayout.Grid grid = AdminLayout.compute(facing.getName(), coordinates);
+		int anchorIndex = grid.anchorIndex >= 0 && grid.anchorIndex < members.size() ? grid.anchorIndex : 0;
+		BlockPos anchorPos = members.get(anchorIndex).getPos();
+		ImageCrop crop = first.getCrop();
+		String commonGroup = first.getLinkGroup();
+		if (!commonGroup.isEmpty()) {
+			for (PictureFrameBlockEntity member : members) {
+				if (!commonGroup.equals(member.getLinkGroup())) {
+					commonGroup = "";
+					break;
+				}
+			}
+		}
+		return new AdminDisplay(
+				frameId(world, anchorPos),
+				"frame",
+				worldKey,
+				anchorPos.getX(),
+				anchorPos.getY(),
+				anchorPos.getZ(),
+				first.getSource(),
+				crop.left(),
+				crop.top(),
+				crop.right(),
+				crop.bottom(),
+				grid.columns,
+				grid.rows,
+				members.size(),
+				commonGroup,
+				grid.facing,
+				grid.cells
+		);
+	}
+
 	private static <T> T callOnServer(Supplier<T> task) {
 		MinecraftServer current = server;
 		if (current == null) {
@@ -151,6 +273,7 @@ public final class PictureWallWebAdmin {
 				MinecraftServer current = server;
 				List<AdminDisplay> displays = new ArrayList<>();
 				Set<String> groups = new HashSet<>();
+				List<PictureFrameBlockEntity> frames = new ArrayList<>();
 				for (PictureFrameBlockEntity frame : PictureFrameBlockEntity.loadedFrames()) {
 					if (frame.isRemoved() || !(frame.getWorld() instanceof ServerWorld level)) {
 						continue;
@@ -158,30 +281,19 @@ public final class PictureWallWebAdmin {
 					if (level.getBlockEntity(frame.getPos()) != frame) {
 						continue;
 					}
-					BlockPos pos = frame.getPos();
-					String worldKey = level.getRegistryKey().getValue().toString();
-					ImageCrop crop = frame.getCrop();
+					frames.add(frame);
 					String group = frame.getLinkGroup();
 					if (!group.isEmpty()) {
 						groups.add(group);
 					}
-					displays.add(new AdminDisplay(
-							frameId(level, pos),
-							"frame",
-							worldKey,
-							pos.getX(),
-							pos.getY(),
-							pos.getZ(),
-							frame.getSource(),
-							crop.left(),
-							crop.top(),
-							crop.right(),
-							crop.bottom(),
-							1,
-							1,
-							1,
-							group
-					));
+				}
+				Set<PictureFrameBlockEntity> visited = new HashSet<>();
+				for (PictureFrameBlockEntity frame : frames) {
+					if (visited.contains(frame) || !(frame.getWorld() instanceof ServerWorld level)) {
+						continue;
+					}
+					List<PictureFrameBlockEntity> members = collectLayoutFrames(level, frame, visited);
+					displays.add(displayForGroup(level, level.getRegistryKey().getValue().toString(), members));
 				}
 				displays.sort(Comparator.comparing((AdminDisplay display) -> display.world)
 						.thenComparingInt(display -> display.x)
@@ -203,7 +315,7 @@ public final class PictureWallWebAdmin {
 						webServer != null ? webServer.port() : config.port,
 						current.getPlayerManager().getCurrentPlayerCount(),
 						current.getPlayerManager().getMaxPlayerCount(),
-						displays.size(),
+						frames.size(),
 						groups.size(),
 						uptime,
 						false,
@@ -228,15 +340,24 @@ public final class PictureWallWebAdmin {
 				if (target == null) {
 					return Result.error("找不到该画框，可能已被移除或所在区块未加载");
 				}
+				ServerWorld world = (ServerWorld) target.getWorld();
+				Set<PictureFrameBlockEntity> affected = new LinkedHashSet<>();
 				if (!target.getLinkGroup().isEmpty()) {
-					List<PictureFrameBlockEntity> linked = FrameConnections.collectLinkedFrames((ServerWorld) target.getWorld(), target);
-					for (PictureFrameBlockEntity frame : linked) {
-						frame.setImage(source, crop);
-					}
-					return Result.ok(clearing ? "已清空 " + linked.size() + " 个联动画框的画面" : "已同步 " + linked.size() + " 个联动画框");
+					affected.addAll(FrameConnections.collectLinkedFrames(world, target));
 				}
-				target.setImage(source, crop);
-				return Result.ok(clearing ? "已清空画面" : "画面已保存");
+				if (!target.getSource().isEmpty()) {
+					affected.addAll(collectLayoutFrames(world, target, null));
+				}
+				affected.add(target);
+				String normalizedSource = clearing ? "" : source;
+				for (PictureFrameBlockEntity frame : affected) {
+					frame.setImage(normalizedSource, crop);
+				}
+				int count = affected.size();
+				if (clearing) {
+					return Result.ok(count > 1 ? "已清空 " + count + " 个画框的画面" : "已清空画面");
+				}
+				return Result.ok(count > 1 ? "已同步 " + count + " 个画框" : "画面已保存");
 			});
 		}
 

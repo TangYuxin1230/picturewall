@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -23,7 +24,7 @@ import org.bukkit.entity.Player;
 
 final class SpigotWebAdmin {
    private static final Logger WEB_LOG = Logger.getLogger("picturewall-web");
-   private static final String VERSION = "1.8.2";
+   private static final String VERSION = "1.8.3";
    private static final String PLATFORM = "Spigot / Paper / Leaf";
    private final PictureWallPlugin plugin;
    private AdminWebServer server;
@@ -97,6 +98,13 @@ final class SpigotWebAdmin {
                World world = origin.getWorld();
                int frames = display.getFrames().size();
                frameCount += frames;
+               int columns = display.getColumns();
+               int rows = display.getRows();
+               int totalCells = Math.max(1, columns * rows);
+               StringBuilder cells = new StringBuilder(totalCells);
+               for (int index = 0; index < totalCells; index++) {
+                  cells.append(index < frames ? '1' : '0');
+               }
                displays.add(
                   new AdminDisplay(
                      display.getId().toString(),
@@ -110,10 +118,12 @@ final class SpigotWebAdmin {
                      0,
                      0,
                      0,
-                     display.getColumns(),
-                     display.getRows(),
+                     columns,
+                     rows,
                      frames,
-                     ""
+                     "",
+                     display.getFacing() == null ? "" : display.getFacing().name().toLowerCase(Locale.ROOT),
+                     cells.toString()
                   )
                );
             }

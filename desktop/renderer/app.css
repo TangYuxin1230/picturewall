@@ -2206,6 +2206,20 @@ svg {
   font-size: 12.5px;
 }
 
+.layout-sync-note {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  color: var(--amber-3);
+}
+
+.layout-sync-note .icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
 .source-input-row {
   display: flex;
   gap: 8px;

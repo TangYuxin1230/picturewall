@@ -1,7 +1,7 @@
 {
   "name": "picturewall-site",
   "private": true,
-  "version": "1.8.2",
+  "version": "1.8.3",
   "description": "Picture Wall official website (Cloudflare Workers static assets)",
   "scripts": {
     "dev": "wrangler dev",

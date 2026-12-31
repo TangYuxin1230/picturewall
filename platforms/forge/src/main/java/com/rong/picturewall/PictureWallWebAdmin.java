@@ -3,13 +3,16 @@ package com.rong.picturewall;
 import com.rong.picturewall.web.AdminConfig;
 import com.rong.picturewall.web.AdminDiscovery;
 import com.rong.picturewall.web.AdminDisplay;
+import com.rong.picturewall.web.AdminLayout;
 import com.rong.picturewall.web.AdminPanelSource;
 import com.rong.picturewall.web.AdminSnapshot;
 import com.rong.picturewall.web.AdminWebServer;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -19,10 +22,12 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
@@ -30,7 +35,7 @@ import net.minecraftforge.fml.loading.FMLPaths;
 
 public final class PictureWallWebAdmin {
    private static final Logger WEB_LOG = Logger.getLogger("picturewall-web");
-   private static final String VERSION = "1.8.2";
+   private static final String VERSION = "1.8.3";
    private static final String PLATFORM = "Forge";
    private static AdminWebServer webServer;
    private static AdminConfig config;
@@ -121,6 +126,123 @@ public final class PictureWallWebAdmin {
       return level.dimension().location() + ":" + pos.getX() + ":" + pos.getY() + ":" + pos.getZ();
    }
 
+   private static final int MAX_LAYOUT_FRAMES = 512;
+
+   private static List<PictureFrameBlockEntity> collectLayoutFrames(
+      ServerLevel level,
+      PictureFrameBlockEntity start,
+      Set<PictureFrameBlockEntity> visited
+   ) {
+      String source = start.getSource();
+      String group = start.getLinkGroup();
+      if (source.isEmpty() && group.isEmpty()) {
+         if (visited != null) {
+            visited.add(start);
+         }
+         return List.of(start);
+      }
+      BlockPos origin = start.getBlockPos().immutable();
+      BlockState originState = level.getBlockState(origin);
+      if (!originState.is(PictureWallMod.PICTURE_FRAME.get())) {
+         if (visited != null) {
+            visited.add(start);
+         }
+         return List.of(start);
+      }
+      Direction facing = originState.getValue(PictureFrameBlock.FACING);
+      ImageCrop crop = start.getCrop();
+      boolean matchLinkGroup = source.isEmpty();
+      Direction[] neighbors = facing.getAxis() == Direction.Axis.Z
+         ? new Direction[]{Direction.EAST, Direction.WEST, Direction.UP, Direction.DOWN}
+         : new Direction[]{Direction.NORTH, Direction.SOUTH, Direction.UP, Direction.DOWN};
+      ArrayDeque<BlockPos> queue = new ArrayDeque<>();
+      Set<BlockPos> seen = new HashSet<>();
+      List<PictureFrameBlockEntity> members = new ArrayList<>();
+      queue.add(origin);
+      while (!queue.isEmpty() && members.size() < MAX_LAYOUT_FRAMES) {
+         BlockPos pos = queue.removeFirst();
+         if (!seen.add(pos) || !level.hasChunkAt(pos)) {
+            continue;
+         }
+         BlockState state = level.getBlockState(pos);
+         if (!state.is(PictureWallMod.PICTURE_FRAME.get()) || state.getValue(PictureFrameBlock.FACING) != facing) {
+            continue;
+         }
+         if (!(level.getBlockEntity(pos) instanceof PictureFrameBlockEntity frame) || frame.isRemoved()) {
+            continue;
+         }
+         if (!frame.getSource().equals(source) || !frame.getCrop().equals(crop)) {
+            continue;
+         }
+         if (matchLinkGroup && !frame.getLinkGroup().equals(group)) {
+            continue;
+         }
+         members.add(frame);
+         for (Direction direction : neighbors) {
+            BlockPos next = pos.relative(direction);
+            if (!seen.contains(next) && level.hasChunkAt(next)) {
+               queue.addLast(next.immutable());
+            }
+         }
+      }
+      if (!queue.isEmpty() || members.isEmpty()) {
+         if (visited != null) {
+            visited.add(start);
+         }
+         return List.of(start);
+      }
+      if (visited != null) {
+         visited.addAll(members);
+      }
+      return members;
+   }
+
+   private static AdminDisplay displayForGroup(
+      ServerLevel level,
+      String worldKey,
+      List<PictureFrameBlockEntity> members
+   ) {
+      PictureFrameBlockEntity first = members.get(0);
+      Direction facing = level.getBlockState(first.getBlockPos()).getValue(PictureFrameBlock.FACING);
+      List<int[]> coordinates = new ArrayList<>(members.size());
+      for (PictureFrameBlockEntity member : members) {
+         BlockPos pos = member.getBlockPos();
+         coordinates.add(new int[]{pos.getX(), pos.getY(), pos.getZ()});
+      }
+      AdminLayout.Grid grid = AdminLayout.compute(facing.getName(), coordinates);
+      int anchorIndex = grid.anchorIndex >= 0 && grid.anchorIndex < members.size() ? grid.anchorIndex : 0;
+      BlockPos anchorPos = members.get(anchorIndex).getBlockPos();
+      ImageCrop crop = first.getCrop();
+      String commonGroup = first.getLinkGroup();
+      if (!commonGroup.isEmpty()) {
+         for (PictureFrameBlockEntity member : members) {
+            if (!commonGroup.equals(member.getLinkGroup())) {
+               commonGroup = "";
+               break;
+            }
+         }
+      }
+      return new AdminDisplay(
+         frameId(level, anchorPos),
+         "frame",
+         worldKey,
+         anchorPos.getX(),
+         anchorPos.getY(),
+         anchorPos.getZ(),
+         first.getSource(),
+         crop.left(),
+         crop.top(),
+         crop.right(),
+         crop.bottom(),
+         grid.columns,
+         grid.rows,
+         members.size(),
+         commonGroup,
+         grid.facing,
+         grid.cells
+      );
+   }
+
    private static <T> T callOnServer(Supplier<T> task) {
       MinecraftServer current = server;
       if (current == null) {
@@ -155,6 +277,7 @@ public final class PictureWallWebAdmin {
             MinecraftServer current = server;
             List<AdminDisplay> displays = new ArrayList<>();
             Set<String> groups = new HashSet<>();
+            List<PictureFrameBlockEntity> frames = new ArrayList<>();
             for (PictureFrameBlockEntity frame : PictureFrameBlockEntity.loadedFrames()) {
                if (frame.isRemoved() || !(frame.getLevel() instanceof ServerLevel level)) {
                   continue;
@@ -162,32 +285,19 @@ public final class PictureWallWebAdmin {
                if (level.getBlockEntity(frame.getBlockPos()) != frame) {
                   continue;
                }
-               BlockPos pos = frame.getBlockPos();
-               String worldKey = level.dimension().location().toString();
-               ImageCrop crop = frame.getCrop();
+               frames.add(frame);
                String group = frame.getLinkGroup();
                if (!group.isEmpty()) {
                   groups.add(group);
                }
-               displays.add(
-                  new AdminDisplay(
-                     frameId(level, pos),
-                     "frame",
-                     worldKey,
-                     pos.getX(),
-                     pos.getY(),
-                     pos.getZ(),
-                     frame.getSource(),
-                     crop.left(),
-                     crop.top(),
-                     crop.right(),
-                     crop.bottom(),
-                     1,
-                     1,
-                     1,
-                     group
-                  )
-               );
+            }
+            Set<PictureFrameBlockEntity> visited = new HashSet<>();
+            for (PictureFrameBlockEntity frame : frames) {
+               if (visited.contains(frame) || !(frame.getLevel() instanceof ServerLevel level)) {
+                  continue;
+               }
+               List<PictureFrameBlockEntity> members = collectLayoutFrames(level, frame, visited);
+               displays.add(displayForGroup(level, level.dimension().location().toString(), members));
             }
             displays.sort(
                Comparator.comparing((AdminDisplay display) -> display.world)
@@ -211,7 +321,7 @@ public final class PictureWallWebAdmin {
                webServer != null ? webServer.port() : config.port,
                current.getPlayerCount(),
                current.getMaxPlayers(),
-               displays.size(),
+               frames.size(),
                groups.size(),
                uptime,
                false,
@@ -236,15 +346,24 @@ public final class PictureWallWebAdmin {
             if (target == null) {
                return Result.error("Picture frame not found; it may have been removed or its chunk is unloaded");
             }
+            ServerLevel level = (ServerLevel) target.getLevel();
+            Set<PictureFrameBlockEntity> affected = new LinkedHashSet<>();
             if (!target.getLinkGroup().isEmpty()) {
-               List<PictureFrameBlockEntity> linked = FrameConnections.collectLinkedFrames(target.getLevel(), target);
-               for (PictureFrameBlockEntity frame : linked) {
-                  frame.setImage(source, crop);
-               }
-               return Result.ok(clearing ? "Cleared " + linked.size() + " linked frames" : "Updated " + linked.size() + " linked frames");
+               affected.addAll(FrameConnections.collectLinkedFrames(level, target));
             }
-            target.setImage(source, crop);
-            return Result.ok(clearing ? "Frame image cleared" : "Frame image saved");
+            if (!target.getSource().isEmpty()) {
+               affected.addAll(collectLayoutFrames(level, target, null));
+            }
+            affected.add(target);
+            String normalizedSource = clearing ? "" : source;
+            for (PictureFrameBlockEntity frame : affected) {
+               frame.setImage(normalizedSource, crop);
+            }
+            int count = affected.size();
+            if (clearing) {
+               return Result.ok(count > 1 ? "Cleared " + count + " frame images" : "Frame image cleared");
+            }
+            return Result.ok(count > 1 ? "Synced " + count + " frames" : "Frame image saved");
          });
       }
 
