@@ -11,6 +11,10 @@ public interface AdminPanelSource {
     return Result.error("当前平台不支持在网页中重载配置");
   }
 
+  default Result updateConfig(boolean enabled, String host, int port, String token) {
+    return Result.error("当前平台不支持在线修改配置");
+  }
+
   final class Result {
     public final boolean ok;
     public final String message;

@@ -14,6 +14,7 @@
   let confirmCallback = null;
   let refreshTimer = null;
   let loading = false;
+  let configDirty = false;
 
   function escapeHtml(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, (character) => {
@@ -252,8 +253,8 @@
     if (!state) return;
     const server = state.server;
     const panel = state.panel || {};
-    $("sideVersion").textContent = `v${server.version || "1.8.3"}`;
-    $("serverVersion").textContent = server.version || "1.8.3";
+    $("sideVersion").textContent = `v${server.version || "1.8.4"}`;
+    $("serverVersion").textContent = server.version || "1.8.4";
     $("platformPill").textContent = server.platform || "Picture Wall";
     $("navDisplayCount").textContent = String(server.frameCount || (state.displays ? state.displays.length : 0));
     renderDashboard();
@@ -350,23 +351,37 @@
     }
   }
 
+  function populateConfigForm(config) {
+    if (!config || configDirty) return;
+    $("configEnabled").value = config.enabled === false ? "false" : "true";
+    $("configHost").value = config.host || "0.0.0.0";
+    $("configPort").value = String(config.port || 8765);
+    $("configToken").value = config.token || "";
+  }
+
   function renderSettings() {
     const server = state.server;
     const panel = state.panel || {};
+    const config = state.config || null;
     const panelRows = [
       ["当前面板地址", `${window.location.protocol}//${window.location.host}`],
-      ["监听地址", `${panel.host || "0.0.0.0"}:${panel.port || 8765}`],
+      ["配置监听地址", `${config && config.host ? config.host : panel.host || "0.0.0.0"}:${config && config.port ? config.port : panel.port || 8765}`],
       ["访问令牌", "已启用（已隐藏）"],
-      ["配置文件", server.configPath || "-"]
+      ["配置文件", server.configPath || (config && config.configPath) || "-"]
     ];
     $("panelInfo").innerHTML = panelRows.map(([label, value]) => `<div class="info-row"><span class="info-label">${escapeHtml(label)}</span><span class="info-value mono">${escapeHtml(value)}</span></div>`).join("");
+    $("configForm").hidden = !config;
+    $("configUnavailable").hidden = Boolean(config);
+    if (config) {
+      populateConfigForm(config);
+    }
     const isBukkit = /Spigot|Paper|Leaf|Bukkit/i.test(server.platform || "");
     $("portHelp").innerHTML = isBukkit
-      ? `编辑 <code>plugins/PictureWall/config.yml</code> 中 <code>web-panel.port</code> 与 <code>web-panel.host</code>，保存后执行 <code>/picturewall reload</code> 即可热重载端口，无需重启服务器。`
-      : `编辑 <code>config/picturewall-web.properties</code> 中的 <code>port</code> 与 <code>host</code>，保存后重启服务器生效。`;
+      ? `可直接在上方修改并应用，也可以编辑 <code>plugins/PictureWall/config.yml</code> 中 <code>web-panel</code> 后执行 <code>/picturewall reload</code>。`
+      : `可直接在上方修改并应用，也可以编辑 <code>config/picturewall-web.properties</code> 后重启服务器生效。`;
 
     const aboutRows = [
-      ["插件 / 模组版本", `v${server.version || "1.8.3"}`],
+      ["插件 / 模组版本", `v${server.version || "1.8.4"}`],
       ["平台", server.platform || "-"],
       ["Minecraft", server.minecraftVersion || "-"],
       ["画框数量", String(server.frameCount)],
@@ -512,6 +527,82 @@
     }
   }
 
+  async function submitConfig(event) {
+    event.preventDefault();
+    if (!state || !state.config) return;
+    const enabled = $("configEnabled").value !== "false";
+    const host = $("configHost").value.trim();
+    const portText = $("configPort").value.trim();
+    const newToken = $("configToken").value.trim();
+    const errorEl = $("configError");
+    const noteEl = $("configSavedNote");
+    errorEl.hidden = true;
+    noteEl.textContent = "";
+    if (!host) {
+      errorEl.textContent = "监听地址不能为空";
+      errorEl.hidden = false;
+      return;
+    }
+    if (!/^\d+$/.test(portText) || Number(portText) < 1 || Number(portText) > 65535) {
+      errorEl.textContent = "端口必须是 1 到 65535 之间的整数";
+      errorEl.hidden = false;
+      return;
+    }
+    if (!newToken || newToken.length < 6 || newToken.length > 128 || /\s/.test(newToken)) {
+      errorEl.textContent = "访问令牌长度需为 6-128 个字符，且不能包含空白字符";
+      errorEl.hidden = false;
+      return;
+    }
+    if (!enabled) {
+      const confirmed = window.confirm("禁用管理面板后当前网页会断开连接，重新启用需要手动修改配置文件并重启服务器。确定要保存并禁用吗？");
+      if (!confirmed) return;
+    }
+    const button = $("configSubmit");
+    button.disabled = true;
+    const previous = state.config;
+    const oldHost = previous.host || "0.0.0.0";
+    const oldPort = Number(previous.port) || 8765;
+    const oldToken = previous.token || newToken;
+    try {
+      const body = new URLSearchParams({
+        enabled: String(enabled),
+        host,
+        port: portText,
+        token: newToken
+      }).toString();
+      const result = await api("/api/config/update", { method: "POST", body });
+      configDirty = false;
+      state.config = { ...previous, enabled, host, port: Number(portText), token: newToken, liveUpdate: true };
+      if (newToken !== oldToken) {
+        token = newToken;
+        sessionStorage.setItem(TOKEN_KEY, token);
+      }
+      showToast(result.message || "配置已保存并应用", "success");
+      noteEl.textContent = result.message || "配置已保存并应用";
+      renderSettings();
+      if (!enabled) {
+        stopAutoRefresh();
+        return;
+      }
+      if (host !== oldHost || Number(portText) !== oldPort) {
+        stopAutoRefresh();
+        noteEl.textContent = `管理面板已切换到 ${host}:${portText}，请使用新地址打开页面。`;
+        return;
+      }
+      setTimeout(() => loadState(true), 1200);
+    } catch (error) {
+      if (error.unauthorized) {
+        showLogin(error.message);
+      } else {
+        errorEl.textContent = error.message;
+        errorEl.hidden = false;
+        showToast(error.message, "error");
+      }
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   function startAutoRefresh() {
     if (refreshTimer) return;
     refreshTimer = setInterval(() => {
@@ -578,6 +669,17 @@
     });
 
     $("editForm").addEventListener("submit", submitEdit);
+    $("configForm").addEventListener("submit", submitConfig);
+    ["configEnabled", "configHost", "configPort", "configToken"].forEach((id) => {
+      $(id).addEventListener("input", () => {
+        configDirty = true;
+        $("configError").hidden = true;
+        $("configSavedNote").textContent = "";
+      });
+      $(id).addEventListener("change", () => {
+        configDirty = true;
+      });
+    });
     $("confirmAction").addEventListener("click", handleConfirmAction);
 
     document.addEventListener("click", (event) => {

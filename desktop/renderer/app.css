@@ -2225,6 +2225,12 @@ svg {
   gap: 8px;
 }
 
+#gameConfigCard .source-input-row input {
+  width: auto;
+  flex: 1;
+  min-width: 0;
+}
+
 .source-input-row input {
   flex: 1;
   min-width: 0;

@@ -9,7 +9,7 @@
     displays: { title: '画框管理', subtitle: '搜索、筛选并在线修改画框画面与裁剪' },
     media: { title: '媒体库', subtitle: '管理单机存档的本地图片、GIF 与 MP4' },
     connection: { title: '游戏连接', subtitle: '查看本地桥接信息或切换连接地址' },
-    settings: { title: '设置', subtitle: '桌面客户端偏好与本地路径' }
+    settings: { title: '设置', subtitle: '桌面客户端偏好、游戏内配置与本地路径' }
   };
 
   const state = {
@@ -19,6 +19,9 @@
     connection: null,
     snapshot: null,
     displays: [],
+    gameConfig: null,
+    configDirty: false,
+    configShowToken: false,
     currentView: 'dashboard',
     displayQuery: '',
     displayFilter: 'all',
@@ -560,6 +563,8 @@
       state.connection = merged;
       state.snapshot = snapshot;
       state.displays = Array.isArray(snapshot.displays) ? snapshot.displays : [];
+      state.gameConfig = snapshot.config || null;
+      state.configDirty = false;
       state.connectionLost = false;
       state.pollFailures = 0;
       state.failedAutoKeys.delete(candidateKey(merged));
@@ -633,6 +638,8 @@
     state.connection = null;
     state.snapshot = null;
     state.displays = [];
+    state.gameConfig = null;
+    state.configDirty = false;
     state.connectionLost = false;
     state.pollFailures = 0;
     state.suppressAutoConnect = true;
@@ -651,6 +658,8 @@
     state.connection = null;
     state.snapshot = null;
     state.displays = [];
+    state.gameConfig = null;
+    state.configDirty = false;
     state.pollFailures = 0;
     closeAllOverlays();
     showLandingView();
@@ -714,6 +723,9 @@
       if (response.ok && response.data && response.data.ok === true) {
         state.snapshot = response.data;
         state.displays = Array.isArray(response.data.displays) ? response.data.displays : [];
+        if (response.data.config && !state.configDirty) {
+          state.gameConfig = response.data.config;
+        }
         state.pollFailures = 0;
         state.connectionLost = false;
         if (state.connection) {
@@ -727,7 +739,8 @@
         updateRefreshStatus();
         updateChrome();
         const overlaysOpen = $('#overlayRoot').children.length > 0;
-        if (!overlaysOpen) {
+        const editingGameConfig = state.currentView === 'settings' && state.configDirty;
+        if (!overlaysOpen && !editingGameConfig) {
           renderView();
         } else if (state.drawer) {
           // keep drawer content stable while editing
@@ -786,12 +799,15 @@
     $('#navDisplayCount').textContent = String(displayCount);
     const mediaCount = state.media.loaded ? state.media.entries.length : '';
     $('#navMediaCount').textContent = mediaCount === '' ? '' : String(mediaCount);
-    $('#appVersion').textContent = state.info?.version || server.version || '1.8.3';
+    $('#appVersion').textContent = state.info?.version || server.version || '1.8.4';
   }
 
   function navigate(view) {
     if (!VIEW_META[view]) {
       view = 'dashboard';
+    }
+    if (state.currentView === 'settings' && view !== 'settings') {
+      state.configDirty = false;
     }
     state.currentView = view;
     $$('#mainNav .nav-item').forEach((button) => {
@@ -2091,8 +2107,8 @@
               <div class="panel-body">
                 <div class="help-list">
                   <div class="help-step"><span class="help-num">1</span><div><strong>先进入单机存档</strong><span>模组只会在单人世界运行时写入桥接文件；停留在标题界面不会启动面板。</span></div></div>
-                  <div class="help-step"><span class="help-num">2</span><div><strong>使用 1.8.3 模组</strong><span>客户端既会读取 <span class="mono">%APPDATA%/PictureWall/bridge.json</span>，也会自动扫描本机 <span class="mono">127.0.0.1</span> 端口读取 <span class="mono">/api/bridge</span>，无需手动配置也能连接。</span></div></div>
-                  <div class="help-step"><span class="help-num">3</span><div><strong>端口被占用或已禁用</strong><span>检查 <span class="mono">config/picturewall-web.properties</span> 中的 <span class="mono">enabled</span> 与 <span class="mono">port</span>，修改后重新进入存档。</span></div></div>
+                  <div class="help-step"><span class="help-num">2</span><div><strong>使用 1.8.4 模组</strong><span>客户端既会读取 <span class="mono">%APPDATA%/PictureWall/bridge.json</span>，也会自动扫描本机 <span class="mono">127.0.0.1</span> 端口读取 <span class="mono">/api/bridge</span>，无需手动配置也能连接。</span></div></div>
+                  <div class="help-step"><span class="help-num">3</span><div><strong>端口被占用或已禁用</strong><span>连接后可在「设置 → 游戏内配置」直接修改 <span class="mono">enabled</span>、<span class="mono">host</span>、<span class="mono">port</span> 与 <span class="mono">token</span>；也可以手动编辑 <span class="mono">config/picturewall-web.properties</span> 后重新进入存档。</span></div></div>
                 </div>
               </div>
             </section>
@@ -2131,6 +2147,259 @@
   /* Settings view                                                           */
   /* ----------------------------------------------------------------------- */
 
+  function renderGameConfigCard() {
+    const config = state.gameConfig || state.snapshot?.config || null;
+    const conn = state.connection;
+    if (!config || !conn) {
+      return `
+        <section class="panel-card" id="gameConfigCard">
+          <div class="panel-head">
+            <div><h3>${icon('settings')}游戏内配置</h3><p>自动从当前存档读取并修改模组配置</p></div>
+            <span class="badge badge-muted">不可用</span>
+          </div>
+          <div class="panel-body">
+            <div class="detected-empty">
+              ${icon('info')}
+              <strong>当前模组未提供配置接口</strong>
+              <span>升级到 Picture Wall 1.8.4 模组后，客户端会自动读取并可在此修改管理面板配置。</span>
+            </div>
+          </div>
+        </section>`;
+    }
+    const enabled = config.enabled !== false;
+    const host = config.host || '0.0.0.0';
+    const port = config.port || 8765;
+    const token = config.token || conn.token || '';
+    const configPath = config.configPath || state.snapshot?.server?.configPath || '—';
+    return `
+      <section class="panel-card" id="gameConfigCard">
+        <div class="panel-head">
+          <div><h3>${icon('settings')}游戏内配置</h3><p>已从当前存档自动获取；保存后写入配置文件并立即应用</p></div>
+          <span class="badge badge-success">已自动获取</span>
+        </div>
+        <div class="panel-body">
+          <div class="form-grid" id="gameConfigForm">
+            <div class="field-row">
+              <label class="field">
+                <span>管理面板</span>
+                <select id="gameConfigEnabled">
+                  <option value="true" ${enabled ? 'selected' : ''}>启用</option>
+                  <option value="false" ${!enabled ? 'selected' : ''}>禁用</option>
+                </select>
+              </label>
+              <label class="field field-port">
+                <span>端口</span>
+                <input id="gameConfigPort" type="text" inputmode="numeric" value="${escapeHtml(String(port))}" autocomplete="off" spellcheck="false">
+              </label>
+            </div>
+            <label class="field">
+              <span>监听地址</span>
+              <input id="gameConfigHost" type="text" value="${escapeHtml(host)}" placeholder="0.0.0.0（所有网卡）或 127.0.0.1（仅本机）" autocomplete="off" spellcheck="false">
+            </label>
+            <label class="field">
+              <span>访问令牌</span>
+              <div class="source-input-row">
+                <input id="gameConfigToken" type="${state.configShowToken ? 'text' : 'password'}" value="${escapeHtml(token)}" autocomplete="off" spellcheck="false">
+                <button class="btn btn-ghost btn-sm" type="button" data-act="toggle-config-token">${state.configShowToken ? '隐藏' : '显示'}</button>
+                <button class="btn btn-ghost btn-sm" type="button" data-act="generate-config-token">随机生成</button>
+              </div>
+            </label>
+            <p class="form-error hidden" id="gameConfigError"></p>
+            <div class="kv-list">
+              <div class="kv-row"><span class="kv-key">当前面板地址</span><span class="kv-value mono">${escapeHtml(conn.baseUrl)}</span></div>
+              <div class="kv-row"><span class="kv-key">配置文件</span><span class="kv-value mono">${escapeHtml(configPath)}</span></div>
+            </div>
+            <div class="manual-actions">
+              <button class="btn btn-primary btn-sm" type="button" id="gameConfigSaveBtn" data-act="save-game-config">${icon('check')}保存并应用</button>
+              <button class="btn btn-ghost btn-sm" type="button" data-act="refresh-state">${icon('refresh')}重新读取</button>
+            </div>
+            <p style="margin:0;font-size:11.5px;color:var(--faint);line-height:1.65">修改监听地址或端口后管理面板会自动重启，客户端会自动重连；修改令牌会立即生效。禁用面板后需要手动编辑配置文件重新启用。</p>
+          </div>
+        </div>
+      </section>`;
+  }
+
+  function readGameConfigForm() {
+    const enabled = ($('#gameConfigEnabled')?.value || 'true') !== 'false';
+    const host = ($('#gameConfigHost')?.value || '').trim();
+    const portText = ($('#gameConfigPort')?.value || '').trim();
+    const token = ($('#gameConfigToken')?.value || '').trim();
+    if (!host) {
+      return { error: '监听地址不能为空' };
+    }
+    if (host.length > 255 || /[\s/\\]/.test(host)) {
+      return { error: '监听地址格式无效' };
+    }
+    if (!/^\d+$/.test(portText)) {
+      return { error: '端口必须是 1 到 65535 之间的整数' };
+    }
+    const port = Number(portText);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      return { error: '端口必须是 1 到 65535 之间的整数' };
+    }
+    if (!token) {
+      return { error: '访问令牌不能为空' };
+    }
+    if (token.length < 6 || token.length > 128) {
+      return { error: '访问令牌长度需为 6-128 个字符' };
+    }
+    if (/\s/.test(token)) {
+      return { error: '访问令牌不能包含空白字符' };
+    }
+    return { value: { enabled, host, port, token } };
+  }
+
+  function showGameConfigError(message) {
+    const el = $('#gameConfigError');
+    if (!el) {
+      return;
+    }
+    if (!message) {
+      el.classList.add('hidden');
+      el.textContent = '';
+      return;
+    }
+    el.textContent = message;
+    el.classList.remove('hidden');
+  }
+
+  function generateConfigToken() {
+    const bytes = new Uint8Array(18);
+    if (window.crypto && window.crypto.getRandomValues) {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      for (let index = 0; index < bytes.length; index += 1) {
+        bytes[index] = Math.floor(Math.random() * 256);
+      }
+    }
+    return Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('');
+  }
+
+  function connectHostForConfig(host) {
+    const value = String(host || '').trim();
+    if (!value || value === '0.0.0.0' || value === '::' || value === 'localhost') {
+      return '127.0.0.1';
+    }
+    return value;
+  }
+
+  function buildHttpBaseUrl(host, port) {
+    const hostPart = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+    return `http://${hostPart}:${port}`;
+  }
+
+  async function saveGameConfig() {
+    if (!state.connection) {
+      return;
+    }
+    const { value, error } = readGameConfigForm();
+    if (error) {
+      showGameConfigError(error);
+      toast(error, 'error');
+      return;
+    }
+    showGameConfigError('');
+    if (!value.enabled) {
+      showConfirm({
+        title: '禁用管理面板？',
+        message: '保存后服务器管理面板会立即关闭，桌面客户端会断开连接。重新启用需要手动编辑配置文件并重启游戏。',
+        confirmText: '保存并禁用',
+        danger: true,
+        onConfirm: () => submitGameConfig(value)
+      });
+      return;
+    }
+    await submitGameConfig(value);
+  }
+
+  async function submitGameConfig(config) {
+    const saveBtn = $('#gameConfigSaveBtn');
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.innerHTML = '<span class="spinner"></span>保存中';
+    }
+    const response = await api('POST', '/api/config/update', {
+      enabled: String(config.enabled),
+      host: config.host,
+      port: String(config.port),
+      token: config.token
+    });
+    if (response.ok && response.data && response.data.ok) {
+      const message = response.data.message || '配置已保存并应用';
+      state.gameConfig = {
+        enabled: config.enabled,
+        host: config.host,
+        port: config.port,
+        token: config.token,
+        configPath: state.gameConfig?.configPath || state.snapshot?.server?.configPath || '',
+        liveUpdate: true
+      };
+      if (state.snapshot) {
+        state.snapshot.config = state.gameConfig;
+      }
+      state.configDirty = false;
+      logActivity(`修改游戏配置：${config.enabled ? '启用' : '禁用'}面板 · ${config.host}:${config.port}`);
+      toast(message, 'success');
+      if (!config.enabled) {
+        stopAutoRefresh();
+        setTimeout(() => {
+          if (state.connection) {
+            disconnect();
+          }
+        }, 900);
+        return;
+      }
+      const targetHost = connectHostForConfig(config.host);
+      const baseUrl = buildHttpBaseUrl(targetHost, config.port);
+      const candidate = {
+        ...state.connection,
+        id: `config-${Date.now()}`,
+        source: 'manual',
+        host: targetHost,
+        port: config.port,
+        baseUrl,
+        token: config.token,
+        online: true,
+        updatedAt: Date.now()
+      };
+      stopAutoRefresh();
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      if (!state.connection) {
+        return;
+      }
+      const health = await api('GET', '/api/health', null, candidate, 3000);
+      if (health.ok && health.data && health.data.app === 'PictureWall') {
+        await connectCandidate(candidate, { auto: false });
+        return;
+      }
+      state.connection = null;
+      state.snapshot = null;
+      state.displays = [];
+      state.gameConfig = null;
+      state.connectionLost = false;
+      state.pollFailures = 0;
+      state.suppressAutoConnect = false;
+      state.failedAutoKeys.clear();
+      showLandingView();
+      await refreshDiscovery({ silent: true, autoConnectAttempt: false });
+      const discovered = state.candidates.find((item) => item.online && item.token === config.token)
+        || state.candidates.find((item) => item.online && item.token);
+      if (discovered && !state.connection) {
+        await connectCandidate(discovered, { auto: false });
+      } else {
+        toast('配置已保存，正在等待重新连接…', 'info');
+      }
+      return;
+    }
+    const message = response.error || response.data?.message || '保存配置失败';
+    showGameConfigError(message);
+    toast(message, 'error');
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.innerHTML = `${icon('check')}保存并应用`;
+    }
+  }
+
   function renderSettingsView() {
     const settings = state.settings || {};
     const refreshSeconds = Number(settings.autoRefreshSeconds);
@@ -2147,6 +2416,7 @@
       <div class="settings-page">
         <div class="page-grid">
           <div class="card-stack">
+            ${renderGameConfigCard()}
             <section class="panel-card">
               <div class="panel-head">
                 <div><h3>${icon('refresh')}刷新与连接</h3><p>控制自动刷新和启动时的连接行为</p></div>
@@ -2213,11 +2483,11 @@
             <section class="panel-card">
               <div class="panel-head">
                 <div><h3>${icon('info')}关于桌面客户端</h3><p>Picture Wall Desktop</p></div>
-                <span class="badge badge-amber">v${escapeHtml(info.version || '1.8.3')}</span>
+                <span class="badge badge-amber">v${escapeHtml(info.version || '1.8.4')}</span>
               </div>
               <div class="panel-body">
                 <div class="kv-list">
-                  <div class="kv-row"><span class="kv-key">客户端版本</span><span class="kv-value amber">${escapeHtml(info.version || '1.8.3')}</span></div>
+                  <div class="kv-row"><span class="kv-key">客户端版本</span><span class="kv-value amber">${escapeHtml(info.version || '1.8.4')}</span></div>
                   <div class="kv-row"><span class="kv-key">Electron</span><span class="kv-value">${escapeHtml(info.electron || '—')}</span></div>
                   <div class="kv-row"><span class="kv-key">Chromium</span><span class="kv-value">${escapeHtml(info.chrome || '—')}</span></div>
                   <div class="kv-row"><span class="kv-key">系统</span><span class="kv-value">${escapeHtml(`${info.platform || ''} ${info.arch || ''}`.trim())}</span></div>
@@ -2245,6 +2515,18 @@
   }
 
   function bindSettingsControls() {
+    ['gameConfigEnabled', 'gameConfigHost', 'gameConfigPort', 'gameConfigToken'].forEach((id) => {
+      const input = document.getElementById(id);
+      if (!input) {
+        return;
+      }
+      const markDirty = () => {
+        state.configDirty = true;
+        showGameConfigError('');
+      };
+      input.addEventListener('input', markDirty);
+      input.addEventListener('change', markDirty);
+    });
     const select = $('#settingRefresh');
     if (!select) {
       return;
@@ -2348,7 +2630,7 @@
         </div>
         <div class="modal-body">
           <div class="help-list">
-            <div class="help-step"><span class="help-num">1</span><div><strong>安装 1.8.3 模组并进入存档</strong><span>把对应加载器的 Picture Wall 模组放入 Minecraft 实例的 mods 目录，启动游戏并进入任意单机存档。</span></div></div>
+            <div class="help-step"><span class="help-num">1</span><div><strong>安装 1.8.4 模组并进入存档</strong><span>把对应加载器的 Picture Wall 模组放入 Minecraft 实例的 mods 目录，启动游戏并进入任意单机存档。</span></div></div>
             <div class="help-step"><span class="help-num">2</span><div><strong>等待自动发现</strong><span>模组启动管理面板后会在 <span class="mono">${escapeHtml(info.bridgeFile || '%APPDATA%/PictureWall/bridge.json')}</span> 写入本地桥接信息，客户端会立即出现「运行中」卡片。</span></div></div>
             <div class="help-step"><span class="help-num">3</span><div><strong>手动读取游戏目录</strong><span>如果自动发现没有出现，点击「选择游戏目录」选中包含 <span class="mono">config/picturewall-web.properties</span> 的目录（例如 <span class="mono">.minecraft</span> 或版本隔离目录），客户端会读取地址、端口与令牌。</span></div></div>
             <div class="help-step"><span class="help-num">4</span><div><strong>或者手动输入令牌</strong><span>打开 <span class="mono">config/picturewall-web.properties</span>，将 <span class="mono">host</span>、<span class="mono">port</span> 与 <span class="mono">token</span> 填入连接卡片即可。</span></div></div>
@@ -2614,6 +2896,34 @@
         toast(next ? '已开启端口自动连接' : '已关闭端口自动连接', 'success');
         break;
       }
+      case 'toggle-config-token': {
+        state.configShowToken = !state.configShowToken;
+        const input = $('#gameConfigToken');
+        if (input) {
+          input.type = state.configShowToken ? 'text' : 'password';
+        }
+        element.textContent = state.configShowToken ? '隐藏' : '显示';
+        break;
+      }
+      case 'generate-config-token': {
+        const input = $('#gameConfigToken');
+        if (input) {
+          input.value = generateConfigToken();
+          input.type = 'text';
+          state.configShowToken = true;
+          state.configDirty = true;
+          showGameConfigError('');
+        }
+        const toggle = document.querySelector('[data-act="toggle-config-token"]');
+        if (toggle) {
+          toggle.textContent = '隐藏';
+        }
+        toast('已生成新的访问令牌，保存后生效', 'info');
+        break;
+      }
+      case 'save-game-config':
+        await saveGameConfig();
+        break;
       case 'reset-connections': {
         showConfirm({
           title: '清除本机连接记录？',

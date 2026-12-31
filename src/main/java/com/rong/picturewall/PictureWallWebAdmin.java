@@ -1,6 +1,7 @@
 package com.rong.picturewall;
 
 import com.rong.picturewall.web.AdminConfig;
+import com.rong.picturewall.web.AdminConfigView;
 import com.rong.picturewall.web.AdminDiscovery;
 import com.rong.picturewall.web.AdminDisplay;
 import com.rong.picturewall.web.AdminLayout;
@@ -32,13 +33,13 @@ import java.util.logging.Logger;
 
 public final class PictureWallWebAdmin {
 	private static final Logger WEB_LOG = Logger.getLogger("picturewall-web");
-	private static final String VERSION = "1.8.3";
+	private static final String VERSION = "1.8.4";
 	private static final String PLATFORM = "Fabric";
-	private static AdminWebServer webServer;
-	private static AdminConfig config;
-	private static MinecraftServer server;
+	private static volatile AdminWebServer webServer;
+	private static volatile AdminConfig config;
+	private static volatile MinecraftServer server;
 	private static long startedAt;
-	private static boolean discoveryPublished;
+	private static volatile boolean discoveryPublished;
 
 	private PictureWallWebAdmin() {
 	}
@@ -58,48 +59,106 @@ public final class PictureWallWebAdmin {
 				PictureWallMod.LOGGER.info("Picture Wall 管理面板已在配置中禁用");
 				return;
 			}
-			webServer = new AdminWebServer(config.host, config.port, config.token, VERSION, new Source(), WEB_LOG);
-			if (webServer.start()) {
-				PictureWallMod.LOGGER.info(
-						"Picture Wall 管理面板已启动: http://{}:{}（访问令牌位于 {}）",
-						webServer.displayHost(),
-						webServer.port(),
-						config.filePath
-				);
-				if (startedServer.isSingleplayer()) {
-					String worldName = startedServer.getSaveProperties().getLevelName();
-					AdminDiscovery.publish(
-							WEB_LOG,
-							config,
-							VERSION,
-							PLATFORM,
-							startedServer.getVersion(),
-							worldName == null || worldName.isBlank() ? "Singleplayer World" : worldName,
-							webServer.displayHost(),
-							webServer.port(),
-							config.token,
-							FabricLoader.getInstance().getGameDir(),
-							config.filePath
-					);
-					discoveryPublished = true;
-				}
-			} else {
-				PictureWallMod.LOGGER.warn("Picture Wall 管理面板启动失败，请检查端口 {} 及其后续 10 个端口是否都被占用", config.port);
-			}
+			startWebPanel();
 		} catch (RuntimeException exception) {
 			PictureWallMod.LOGGER.error("无法启动 Picture Wall 管理面板", exception);
 		}
 	}
 
-	private static void onServerStopping(MinecraftServer stoppingServer) {
+	private static synchronized boolean startWebPanel() {
+		MinecraftServer current = server;
+		AdminConfig currentConfig = config;
+		if (current == null || currentConfig == null) {
+			return false;
+		}
+		AdminWebServer created = new AdminWebServer(
+				currentConfig.host,
+				currentConfig.port,
+				currentConfig.token,
+				VERSION,
+				new Source(),
+				WEB_LOG
+		);
+		if (!created.start()) {
+			webServer = null;
+			PictureWallMod.LOGGER.warn("Picture Wall 管理面板启动失败，请检查端口 {} 及其后续 10 个端口是否都被占用", currentConfig.port);
+			return false;
+		}
+		webServer = created;
+		PictureWallMod.LOGGER.info(
+				"Picture Wall 管理面板已启动: http://{}:{}（访问令牌位于 {}）",
+				created.displayHost(),
+				created.port(),
+				currentConfig.filePath
+		);
+		publishDiscovery(current);
+		return true;
+	}
+
+	private static void publishDiscovery(MinecraftServer current) {
+		AdminWebServer active = webServer;
+		AdminConfig currentConfig = config;
+		if (active == null || currentConfig == null || current == null || !current.isSingleplayer()) {
+			return;
+		}
+		String worldName = current.getSaveProperties().getLevelName();
+		AdminDiscovery.publish(
+				WEB_LOG,
+				currentConfig,
+				VERSION,
+				PLATFORM,
+				current.getVersion(),
+				worldName == null || worldName.isBlank() ? "Singleplayer World" : worldName,
+				active.displayHost(),
+				active.port(),
+				currentConfig.token,
+				FabricLoader.getInstance().getGameDir(),
+				currentConfig.filePath
+		);
+		discoveryPublished = true;
+	}
+
+	private static synchronized void stopWebPanel(boolean clearDiscovery) {
 		if (webServer != null) {
 			webServer.stop();
 			webServer = null;
 		}
-		if (discoveryPublished) {
+		if (clearDiscovery && discoveryPublished) {
 			AdminDiscovery.clear(WEB_LOG);
 			discoveryPublished = false;
 		}
+	}
+
+	private static synchronized void restartWebPanel() {
+		if (webServer != null) {
+			webServer.stop();
+			webServer = null;
+		}
+		AdminConfig currentConfig = config;
+		MinecraftServer current = server;
+		if (currentConfig == null || current == null) {
+			return;
+		}
+		if (!currentConfig.enabled) {
+			if (discoveryPublished) {
+				AdminDiscovery.clear(WEB_LOG);
+				discoveryPublished = false;
+			}
+			PictureWallMod.LOGGER.info("Picture Wall 管理面板已在配置中禁用");
+			return;
+		}
+		if (!startWebPanel() && discoveryPublished) {
+			AdminDiscovery.clear(WEB_LOG);
+			discoveryPublished = false;
+		}
+	}
+
+	private static void scheduleWebPanelRestart() {
+		CompletableFuture.delayedExecutor(500, TimeUnit.MILLISECONDS).execute(PictureWallWebAdmin::restartWebPanel);
+	}
+
+	private static void onServerStopping(MinecraftServer stoppingServer) {
+		stopWebPanel(true);
 		server = null;
 	}
 
@@ -320,7 +379,14 @@ public final class PictureWallWebAdmin {
 						uptime,
 						false,
 						players,
-						displays
+						displays,
+						new AdminConfigView(
+								config.enabled,
+								config.host,
+								config.port,
+								config.token,
+								config.filePath
+						)
 				);
 			});
 		}
@@ -368,6 +434,52 @@ public final class PictureWallWebAdmin {
 				return Result.ok("已清空画面（画框方块保留）");
 			}
 			return result;
+		}
+
+		@Override
+		public Result updateConfig(boolean enabled, String host, int port, String token) {
+			AdminConfig currentConfig = config;
+			if (currentConfig == null) {
+				return Result.error("配置尚未加载");
+			}
+			String normalizedHost = host == null ? "" : host.trim();
+			String normalizedToken = token == null ? "" : token.trim();
+			String validation = AdminConfig.validateUpdate(normalizedHost, port, normalizedToken);
+			if (validation != null) {
+				return Result.error(validation);
+			}
+			synchronized (PictureWallWebAdmin.class) {
+				boolean oldEnabled = currentConfig.enabled;
+				String oldHost = currentConfig.host;
+				int oldPort = currentConfig.port;
+				String oldToken = currentConfig.token;
+				boolean sameBinding = oldEnabled == enabled && oldHost.equals(normalizedHost) && oldPort == port;
+				currentConfig.enabled = enabled;
+				currentConfig.host = normalizedHost;
+				currentConfig.port = port;
+				currentConfig.token = normalizedToken;
+				if (!currentConfig.save(WEB_LOG)) {
+					currentConfig.enabled = oldEnabled;
+					currentConfig.host = oldHost;
+					currentConfig.port = oldPort;
+					currentConfig.token = oldToken;
+					return Result.error("无法写入配置文件：" + currentConfig.filePath);
+				}
+				if (!enabled) {
+					scheduleWebPanelRestart();
+					return Result.ok("配置已保存：管理面板已禁用，正在关闭面板；如需重新启用请修改配置文件后重启服务器");
+				}
+				if (sameBinding) {
+					AdminWebServer active = webServer;
+					if (active != null) {
+						active.updateToken(normalizedToken);
+						publishDiscovery(server);
+					}
+					return Result.ok(oldToken.equals(normalizedToken) ? "配置已保存并立即生效" : "配置已保存并立即生效（访问令牌已更新）");
+				}
+				scheduleWebPanelRestart();
+				return Result.ok("配置已保存，管理面板正在重启并切换到 " + normalizedHost + ":" + port);
+			}
 		}
 
 		@Override

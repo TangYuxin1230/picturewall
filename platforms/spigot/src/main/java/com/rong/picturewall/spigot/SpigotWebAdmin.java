@@ -1,5 +1,7 @@
 package com.rong.picturewall.spigot;
 
+import com.rong.picturewall.web.AdminConfig;
+import com.rong.picturewall.web.AdminConfigView;
 import com.rong.picturewall.web.AdminDisplay;
 import com.rong.picturewall.web.AdminPanelSource;
 import com.rong.picturewall.web.AdminSnapshot;
@@ -24,10 +26,10 @@ import org.bukkit.entity.Player;
 
 final class SpigotWebAdmin {
    private static final Logger WEB_LOG = Logger.getLogger("picturewall-web");
-   private static final String VERSION = "1.8.3";
+   private static final String VERSION = "1.8.4";
    private static final String PLATFORM = "Spigot / Paper / Leaf";
    private final PictureWallPlugin plugin;
-   private AdminWebServer server;
+   private volatile AdminWebServer server;
 
    SpigotWebAdmin(PictureWallPlugin plugin) {
       this.plugin = plugin;
@@ -156,7 +158,14 @@ final class SpigotWebAdmin {
                uptime,
                true,
                players,
-               displays
+               displays,
+               new AdminConfigView(
+                  SpigotWebAdmin.this.plugin.isWebPanelEnabled(),
+                  SpigotWebAdmin.this.plugin.getWebPanelHost(),
+                  SpigotWebAdmin.this.plugin.getWebPanelPort(),
+                  SpigotWebAdmin.this.plugin.getWebPanelToken(),
+                  new File(SpigotWebAdmin.this.plugin.getDataFolder(), "config.yml").getAbsolutePath()
+               )
             );
          });
       }
@@ -230,6 +239,29 @@ final class SpigotWebAdmin {
          } catch (RuntimeException exception) {
             return Result.error("删除失败: " + exception.getMessage());
          }
+      }
+
+      @Override
+      public Result updateConfig(boolean enabled, String host, int port, String token) {
+         String normalizedHost = host == null ? "" : host.trim();
+         String normalizedToken = token == null ? "" : token.trim();
+         String validation = AdminConfig.validateUpdate(normalizedHost, port, normalizedToken);
+         if (validation != null) {
+            return Result.error(validation);
+         }
+         try {
+            SpigotWebAdmin.this.callOnMain(() -> {
+               SpigotWebAdmin.this.plugin.updateWebPanelConfig(enabled, normalizedHost, port, normalizedToken);
+               SpigotWebAdmin.this.plugin.scheduleRestartWebPanel();
+               return null;
+            });
+         } catch (RuntimeException exception) {
+            return Result.error("保存配置失败: " + exception.getMessage());
+         }
+         if (!enabled) {
+            return Result.ok("配置已保存：管理面板已禁用，正在关闭面板；如需重新启用请修改 config.yml 后重载或重启服务器");
+         }
+         return Result.ok("配置已保存，管理面板正在重启并切换到 " + normalizedHost + ":" + port);
       }
 
       @Override

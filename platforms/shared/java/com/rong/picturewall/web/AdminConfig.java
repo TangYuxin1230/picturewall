@@ -1,10 +1,13 @@
 package com.rong.picturewall.web;
 
+import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.security.SecureRandom;
 import java.util.Properties;
 import java.util.logging.Logger;
@@ -63,6 +66,43 @@ public final class AdminConfig {
     return config;
   }
 
+  public static String validateUpdate(String host, int port, String token) {
+    String normalizedHost = host == null ? "" : host.trim();
+    if (normalizedHost.isEmpty()) {
+      return "监听地址不能为空";
+    }
+    if (normalizedHost.length() > 255 || normalizedHost.chars().anyMatch(character ->
+        Character.isWhitespace(character) || character < 0x20 || character == 0x7f
+            || character == '/' || character == '\\')) {
+      return "监听地址格式无效";
+    }
+    if (port < 1 || port > 65535) {
+      return "端口必须是 1 到 65535 之间的整数";
+    }
+    String normalizedToken = token == null ? "" : token.trim();
+    if (normalizedToken.isEmpty()) {
+      return "访问令牌不能为空";
+    }
+    if (normalizedToken.length() < 6 || normalizedToken.length() > 128) {
+      return "访问令牌长度需为 6-128 个字符";
+    }
+    if (normalizedToken.chars().anyMatch(character ->
+        Character.isWhitespace(character) || character < 0x20 || character == 0x7f)) {
+      return "访问令牌不能包含空白或控制字符";
+    }
+    try {
+      InetSocketAddress probeAddress = new InetSocketAddress(normalizedHost, 0);
+      if (probeAddress.isUnresolved()) {
+        return "无法解析监听地址：" + normalizedHost;
+      }
+      HttpServer probe = HttpServer.create(probeAddress, 0);
+      probe.stop(0);
+    } catch (IOException | RuntimeException exception) {
+      return "监听地址不可用：" + normalizedHost;
+    }
+    return null;
+  }
+
   public static String randomToken() {
     byte[] bytes = new byte[18];
     new SecureRandom().nextBytes(bytes);
@@ -74,22 +114,38 @@ public final class AdminConfig {
     return builder.toString();
   }
 
-  public void save(Path file, Logger logger) {
+  public boolean save(Logger logger) {
+    if (this.filePath == null || this.filePath.isBlank()) {
+      return false;
+    }
+    return this.save(Path.of(this.filePath), logger);
+  }
+
+  public boolean save(Path file, Logger logger) {
     Properties properties = new Properties();
     properties.setProperty("enabled", Boolean.toString(this.enabled));
     properties.setProperty("host", this.host);
     properties.setProperty("port", Integer.toString(this.port));
     properties.setProperty("token", this.token);
     try {
-      Path parent = file.toAbsolutePath().getParent();
+      Path absolute = file.toAbsolutePath().normalize();
+      Path parent = absolute.getParent();
       if (parent != null) {
         Files.createDirectories(parent);
       }
-      try (OutputStream output = Files.newOutputStream(file)) {
-        properties.store(output, "Picture Wall server admin panel. Change port/host/token here and restart the server.");
+      Path temporary = absolute.resolveSibling(absolute.getFileName() + ".tmp");
+      try (OutputStream output = Files.newOutputStream(temporary)) {
+        properties.store(output, "Picture Wall server admin panel. Changes can be applied from the admin panel or desktop client.");
       }
+      try {
+        Files.move(temporary, absolute, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+      } catch (IOException atomicFailure) {
+        Files.move(temporary, absolute, StandardCopyOption.REPLACE_EXISTING);
+      }
+      return true;
     } catch (IOException exception) {
       logger.warning("Could not save " + file + ": " + exception.getMessage());
+      return false;
     }
   }
 }

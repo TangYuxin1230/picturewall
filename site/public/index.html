@@ -38,7 +38,7 @@
       </nav>
 
       <div class="nav-actions">
-        <span class="version-pill">v1.8.3</span>
+        <span class="version-pill">v1.8.4</span>
         <a class="btn btn-ghost btn-sm" href="https://github.com/TangYuxin1230/picturewall" target="_blank" rel="noopener">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.73.5.5 5.73.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56v-2.17c-3.2.7-3.88-1.37-3.88-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.43-2.69 5.41-5.25 5.69.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.73 18.27.5 12 .5Z"/></svg>
           GitHub
@@ -75,7 +75,7 @@
 
           <div class="hero-actions">
             <a class="btn btn-primary" href="#download">
-              下载 v1.8.3
+              下载 v1.8.4
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
             </a>
             <a class="btn btn-secondary" href="#install">查看安装教程</a>
@@ -274,13 +274,13 @@
               <li>搜索、筛选并在线编辑画面链接与裁剪比例</li>
               <li>清空画面或删除画框组，修改实时同步到游戏内</li>
               <li>支持 Fabric、Forge、NeoForge 模组与 Spigot / Paper / Leaf 插件</li>
-              <li>端口、监听地址与访问令牌均可在配置文件中修改</li>
+              <li>自动读取并在线修改启用状态、端口、监听地址与访问令牌，保存后立即应用</li>
             </ul>
             <div class="code-block">
               <code>config/picturewall-web.properties</code>
               <span>port=8765 · host=0.0.0.0 · token=自动生成</span>
             </div>
-            <p class="recipe-hint">Spigot / Paper / Leaf 在 <code>plugins/PictureWall/config.yml</code> 的 <code>web-panel</code> 中配置，并支持 <code>/picturewall reload</code> 热重载端口。</p>
+            <p class="recipe-hint">Spigot / Paper / Leaf 在 <code>plugins/PictureWall/config.yml</code> 的 <code>web-panel</code> 中配置，并支持 <code>/picturewall reload</code> 热重载端口。1.8.4 起也可直接在网页面板「设置」或桌面客户端「设置 → 游戏内配置」中在线修改并应用。</p>
           </div>
           <div class="panel-shots">
             <button class="shot-card panel-shot" type="button" data-lightbox="assets/admin-panel.jpg" data-caption="Picture Wall 服务器管理面板：仪表盘">
@@ -328,24 +328,25 @@
             <p>专为非联机 / 单机存档打造。游戏运行时自动连接，退出存档自动断开；再次进入世界时自动重连。</p>
             <ul class="check-list">
               <li>自动读取 <code>%APPDATA%/PictureWall/bridge.json</code>，或扫描本机 <code>127.0.0.1</code> 端口（默认 8765-8775）通过 <code>/api/bridge</code> 自动发现并连接</li>
-              <li>自动获取游戏内画框布局与配置：识别自动拼接布局组、朝向、行列与实际占用方格，未放置的方格以灰色阴影显示</li>
+              <li>自动获取游戏内画框布局：识别自动拼接布局组、朝向、行列与实际占用方格，未放置的方格以灰色阴影显示</li>
+              <li>自动读取并修改游戏内配置：启用状态、监听地址、端口与访问令牌，保存后写入配置文件并立即应用，端口修改后自动重连</li>
               <li>总览统计、画框搜索筛选、在线修改来源与裁剪，保存后自动同步整个布局组与联动画框组</li>
               <li>本地媒体库：拖入图片、GIF、MP4，自动按 SHA-256 写入 <code>config/picturewall</code> 并应用到画框</li>
               <li>没有自动发现时，可选择游戏目录读取配置，或手动输入地址与令牌</li>
             </ul>
             <div class="code-block">
-              <code>Picture Wall 1.8.3 · Fabric / Forge / NeoForge</code>
+              <code>Picture Wall 1.8.4 · Fabric / Forge / NeoForge</code>
               <span>单机世界启动后自动写入本地桥接信息</span>
             </div>
             <div class="desktop-actions">
-              <a class="btn btn-primary" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.8.3/PictureWall-Client-Setup-1.8.3-win-x64.exe">
+              <a class="btn btn-primary" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.8.4/PictureWall-Client-Setup-1.8.4-win-x64.exe">
                 下载安装版（推荐）
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
               </a>
-              <a class="btn btn-secondary" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.8.3/PictureWall-Client-Portable-1.8.3-win-x64.exe">下载便携版</a>
+              <a class="btn btn-secondary" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.8.4/PictureWall-Client-Portable-1.8.4-win-x64.exe">下载便携版</a>
               <a class="btn btn-secondary" href="#install">查看连接步骤</a>
             </div>
-            <p class="recipe-hint">推荐使用安装版：一次安装后启动无需解压，速度更快；便携版无需安装，但每次启动需先解压约 106 MB。需要先在 Minecraft 1.21.1 单机世界中安装 Picture Wall 1.8.3 模组；客户端不读取存档文件，只连接模组开放的本地管理接口。</p>
+            <p class="recipe-hint">推荐使用安装版：一次安装后启动无需解压，速度更快；便携版无需安装，但每次启动需先解压约 106 MB。需要先在 Minecraft 1.21.1 单机世界中安装 Picture Wall 1.8.4 模组；客户端不读取存档文件，只连接模组开放的本地管理接口。</p>
           </div>
         </div>
       </div>
@@ -357,7 +358,7 @@
         <div class="section-head reveal">
           <span class="section-kicker">DOWNLOAD</span>
           <h2>选择你的加载器</h2>
-          <p>当前版本 <strong>v1.8.3</strong>，支持 Minecraft 1.21.1。Minecraft 1.20.1 的 Fabric 版本仍可在旧发布页获取。</p>
+          <p>当前版本 <strong>v1.8.4</strong>，支持 Minecraft 1.21.1。Minecraft 1.20.1 的 Fabric 版本仍可在旧发布页获取。</p>
         </div>
 
         <div class="desktop-promo reveal">
@@ -369,8 +370,8 @@
             <p>专为单机存档打造：自动通过桥接文件或本机端口连接模组、在线管理画框、导入本地媒体。安装版启动更快，也提供便携版。</p>
           </div>
           <div class="desktop-promo-actions">
-            <a class="btn btn-primary" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.8.3/PictureWall-Client-Setup-1.8.3-win-x64.exe">下载安装版</a>
-            <a class="btn btn-secondary" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.8.3/PictureWall-Client-Portable-1.8.3-win-x64.exe">便携版</a>
+            <a class="btn btn-primary" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.8.4/PictureWall-Client-Setup-1.8.4-win-x64.exe">下载安装版</a>
+            <a class="btn btn-secondary" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.8.4/PictureWall-Client-Portable-1.8.4-win-x64.exe">便携版</a>
           </div>
         </div>
 
@@ -383,13 +384,13 @@
                 <span class="platform-sub">客户端 + 服务端模组</span>
               </div>
             </div>
-            <p class="file-name">picturewall-1.8.3.jar <span>2.0 MB</span></p>
+            <p class="file-name">picturewall-1.8.4.jar <span>2.0 MB</span></p>
             <ul class="req-list">
               <li>Minecraft 1.21.1</li>
               <li>Fabric Loader 0.16.10+</li>
               <li>Fabric API 0.110.0+1.21.1</li>
             </ul>
-            <a class="btn btn-primary btn-block" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.8.3/picturewall-1.8.3.jar">下载 Fabric 模组</a>
+            <a class="btn btn-primary btn-block" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.8.4/picturewall-1.8.4.jar">下载 Fabric 模组</a>
           </article>
 
           <article class="download-card reveal accent-orange">
@@ -400,13 +401,13 @@
                 <span class="platform-sub">客户端 + 服务端模组</span>
               </div>
             </div>
-            <p class="file-name">picturewall-forge-1.8.3-forge.jar <span>2.2 MB</span></p>
+            <p class="file-name">picturewall-forge-1.8.4-forge.jar <span>2.2 MB</span></p>
             <ul class="req-list">
               <li>Minecraft 1.21.1</li>
               <li>Forge 52.x</li>
               <li>JCodec 已内嵌，无需额外安装</li>
             </ul>
-            <a class="btn btn-primary btn-block" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.8.3/picturewall-forge-1.8.3-forge.jar">下载 Forge 模组</a>
+            <a class="btn btn-primary btn-block" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.8.4/picturewall-forge-1.8.4-forge.jar">下载 Forge 模组</a>
           </article>
 
           <article class="download-card reveal accent-cyan">
@@ -417,13 +418,13 @@
                 <span class="platform-sub">客户端 + 服务端模组</span>
               </div>
             </div>
-            <p class="file-name">picturewall-neoforge-1.8.3-neoforge.jar <span>2.2 MB</span></p>
+            <p class="file-name">picturewall-neoforge-1.8.4-neoforge.jar <span>2.2 MB</span></p>
             <ul class="req-list">
               <li>Minecraft 1.21.1</li>
               <li>NeoForge 21.1.x</li>
               <li>JCodec 已内嵌，无需额外安装</li>
             </ul>
-            <a class="btn btn-primary btn-block" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.8.3/picturewall-neoforge-1.8.3-neoforge.jar">下载 NeoForge 模组</a>
+            <a class="btn btn-primary btn-block" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.8.4/picturewall-neoforge-1.8.4-neoforge.jar">下载 NeoForge 模组</a>
           </article>
 
           <article class="download-card reveal accent-green">
@@ -434,28 +435,30 @@
                 <span class="platform-sub">服务端插件 · 客户端免装</span>
               </div>
             </div>
-            <p class="file-name">picturewall-spigot-1.8.3-spigot.jar <span>69 KB</span></p>
+            <p class="file-name">picturewall-spigot-1.8.4-spigot.jar <span>69 KB</span></p>
             <ul class="req-list">
               <li>Minecraft 1.21.1 服务端</li>
               <li>Spigot / Paper / Leaf</li>
               <li>原版客户端即可看到画面</li>
             </ul>
-            <a class="btn btn-primary btn-block" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.8.3/picturewall-spigot-1.8.3-spigot.jar">下载服务端插件</a>
+            <a class="btn btn-primary btn-block" href="https://github.com/TangYuxin1230/picturewall/releases/download/v1.8.4/picturewall-spigot-1.8.4-spigot.jar">下载服务端插件</a>
           </article>
         </div>
 
         <div class="release-notes reveal">
           <div>
-            <h3>v1.8.3 更新内容</h3>
+            <h3>v1.8.4 更新内容</h3>
             <ul>
               <li>自动获取游戏内画框布局：模组按朝向、相邻关系、来源与裁剪自动识别自动拼接布局组，返回行列、朝向和实际占用方格；空位在桌面端以灰色方格显示，凹形或环形拼接也能准确还原。</li>
               <li>修改并同步：在桌面端修改图片来源或裁剪后，会同步更新整个自动拼接布局组；联动组（展示框连接器）成员也会一并同步，清空画面同样覆盖整组。</li>
-              <li>Spigot / Paper / Leaf 地图画框组同步返回行列、朝向与实际展示框占用情况；服务器网页管理面板与桌面端均可查看布局并整组更新。</li>
+              <li>自动读取并修改游戏内配置：桌面端「设置 → 游戏内配置」与服务器网页面板「设置」页会自动读取当前配置（启用状态、监听地址、端口、访问令牌、配置文件路径），支持在线修改、随机生成令牌并保存到 <code>config/picturewall-web.properties</code> 或 <code>plugins/PictureWall/config.yml</code>。</li>
+              <li>配置热应用：令牌修改立即生效；监听地址或端口修改会自动重启管理面板、更新单机桥接信息并由桌面端自动重连；禁用面板后需手动编辑配置文件重新启用。</li>
+              <li>Spigot / Paper / Leaf 地图画框组同步返回行列、朝向与实际展示框占用情况；服务器网页管理面板与桌面端均可查看布局、整组更新并修改配置。</li>
               <li>延续 1.8.2 的启动优化、端口自动连接、端口冲突自动避让、旧版模组令牌兼容，以及安装版 / 便携版客户端下载与多加载器支持。</li>
             </ul>
           </div>
           <div class="release-links">
-            <a class="btn btn-secondary btn-sm" href="https://github.com/TangYuxin1230/picturewall/releases/tag/v1.8.3" target="_blank" rel="noopener">Release 页面</a>
+            <a class="btn btn-secondary btn-sm" href="https://github.com/TangYuxin1230/picturewall/releases/tag/v1.8.4" target="_blank" rel="noopener">Release 页面</a>
             <a class="btn btn-secondary btn-sm" href="https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13" target="_blank" rel="noopener">MC 1.20.1 版本</a>
             <a class="btn btn-ghost btn-sm" href="https://github.com/TangYuxin1230/picturewall" target="_blank" rel="noopener">查看源码</a>
           </div>
@@ -489,7 +492,7 @@
                 </li>
                 <li>
                   <h3>放入模组</h3>
-                  <p>把 <code>picturewall-1.8.3.jar</code> 放到服务端和每个客户端的 <code>mods/</code> 文件夹。多人游戏时服务器和客户端都需要安装。</p>
+                  <p>把 <code>picturewall-1.8.4.jar</code> 放到服务端和每个客户端的 <code>mods/</code> 文件夹。多人游戏时服务器和客户端都需要安装。</p>
                 </li>
                 <li>
                   <h3>合成并放置画框</h3>
@@ -510,7 +513,7 @@
                 </li>
                 <li>
                   <h3>放入模组</h3>
-                  <p>把 <code>picturewall-forge-1.8.3-forge.jar</code> 放到服务端和每个客户端的 <code>mods/</code> 文件夹。JCodec 已内嵌，无需再安装额外依赖。</p>
+                  <p>把 <code>picturewall-forge-1.8.4-forge.jar</code> 放到服务端和每个客户端的 <code>mods/</code> 文件夹。JCodec 已内嵌，无需再安装额外依赖。</p>
                 </li>
                 <li>
                   <h3>进入游戏</h3>
@@ -527,7 +530,7 @@
                 </li>
                 <li>
                   <h3>放入模组</h3>
-                  <p>把 <code>picturewall-neoforge-1.8.3-neoforge.jar</code> 放到服务端和每个客户端的 <code>mods/</code> 文件夹。JCodec 已内嵌。</p>
+                  <p>把 <code>picturewall-neoforge-1.8.4-neoforge.jar</code> 放到服务端和每个客户端的 <code>mods/</code> 文件夹。JCodec 已内嵌。</p>
                 </li>
                 <li>
                   <h3>进入游戏</h3>
@@ -540,7 +543,7 @@
               <ol class="steps">
                 <li>
                   <h3>安装插件</h3>
-                  <p>把 <code>picturewall-spigot-1.8.3-spigot.jar</code> 放入 Spigot / Paper / Leaf 1.21.1 服务端的 <code>plugins/</code> 文件夹并重启服务器。客户端无需安装任何模组。</p>
+                  <p>把 <code>picturewall-spigot-1.8.4-spigot.jar</code> 放入 Spigot / Paper / Leaf 1.21.1 服务端的 <code>plugins/</code> 文件夹并重启服务器。客户端无需安装任何模组。</p>
                 </li>
                 <li>
                   <h3>放置展示框并设置图片</h3>
@@ -562,7 +565,7 @@
                     <span>重新读取 config.yml</span>
                   </div>
                   <p>限制项由 <code>plugins/PictureWall/config.yml</code> 控制，画框组保存在 <code>displays.yml</code>，重启后自动恢复。插件模式使用地图渲染，支持静态图片与 GIF；视频与本地导入请使用模组版本。</p>
-                  <p>插件内置网页管理面板，默认端口 <code>8765</code>，可在 <code>config.yml</code> 的 <code>web-panel</code> 中修改端口、监听地址与访问令牌，执行 <code>/picturewall reload</code> 即可热重载。</p>
+                  <p>插件内置网页管理面板，默认端口 <code>8765</code>，可在网页面板「设置」中在线修改端口、监听地址与访问令牌并立即应用，也可以编辑 <code>config.yml</code> 的 <code>web-panel</code> 后执行 <code>/picturewall reload</code>。</p>
                 </li>
               </ol>
             </article>
@@ -573,7 +576,7 @@
           <div>
             <span class="section-kicker">DESKTOP CLIENT</span>
             <h3>使用桌面客户端连接单机存档</h3>
-            <p>下载并运行 <code>PictureWall-Client-Setup-1.8.3-win-x64.exe</code>（推荐安装版，启动更快；也提供便携版 <code>PictureWall-Client-Portable-1.8.3-win-x64.exe</code>）。保持 Minecraft 打开并进入单机存档，客户端会自动通过桥接文件或扫描本机端口（默认 8765-8775）检测 Picture Wall 1.8.3 模组并连接；如果使用旧版模组，客户端会提示填写访问令牌，也可以点击“选择游戏目录”自动读取 <code>config/picturewall-web.properties</code>。</p>
+            <p>下载并运行 <code>PictureWall-Client-Setup-1.8.4-win-x64.exe</code>（推荐安装版，启动更快；也提供便携版 <code>PictureWall-Client-Portable-1.8.4-win-x64.exe</code>）。保持 Minecraft 打开并进入单机存档，客户端会自动通过桥接文件或扫描本机端口（默认 8765-8775）检测 Picture Wall 1.8.4 模组并连接；如果使用旧版模组，客户端会提示填写访问令牌，也可以点击“选择游戏目录”自动读取 <code>config/picturewall-web.properties</code>。连接后进入「设置 → 游戏内配置」即可自动读取并修改启用状态、监听地址、端口与访问令牌。</p>
           </div>
           <a class="btn btn-secondary btn-sm" href="#desktop">了解桌面客户端</a>
         </div>
@@ -667,17 +670,17 @@
 
           <details class="faq-item reveal">
             <summary>管理网页怎么打开？端口在哪里修改？</summary>
-            <p>服务器启动后控制台会输出管理面板地址（默认 <code>http://服务器IP:8765</code>）。首次启动会在 <code>config/picturewall-web.properties</code>（Fabric / Forge / NeoForge）或 <code>plugins/PictureWall/config.yml</code>（Spigot / Paper / Leaf）中生成访问令牌。修改 <code>port</code> 与 <code>host</code> 后重启服务器即可生效；Spigot / Paper / Leaf 可执行 <code>/picturewall reload</code> 热重载端口。如果只希望本机访问，请把 <code>host</code> 设为 <code>127.0.0.1</code>，不要将管理端口直接暴露到公网。</p>
+            <p>服务器启动后控制台会输出管理面板地址（默认 <code>http://服务器IP:8765</code>）。首次启动会在 <code>config/picturewall-web.properties</code>（Fabric / Forge / NeoForge）或 <code>plugins/PictureWall/config.yml</code>（Spigot / Paper / Leaf）中生成访问令牌。登录网页面板后可在「设置」中直接修改启用状态、<code>host</code>、<code>port</code> 与 <code>token</code> 并立即应用：令牌修改立即生效，监听地址或端口修改会自动重启管理面板，使用新地址访问即可；也可以手动编辑配置文件后重启服务器，Spigot / Paper / Leaf 可执行 <code>/picturewall reload</code> 热重载端口。如果只希望本机访问，请把 <code>host</code> 设为 <code>127.0.0.1</code>，不要将管理端口直接暴露到公网。</p>
           </details>
 
           <details class="faq-item reveal">
             <summary>桌面客户端怎么连接单机存档？</summary>
-            <p>先安装 Picture Wall 1.8.3 模组并进入任意单机存档。模组启动管理面板后会在 <code>%APPDATA%/PictureWall/bridge.json</code> 写入本地桥接信息，并在管理端口上提供仅限本机访问的 <code>/api/bridge</code> 信息；桌面客户端会自动读取桥接文件或扫描 <code>127.0.0.1</code> 端口（默认 8765-8775，可在设置中修改）并连接，无需手动填写令牌。如果使用旧版模组，客户端扫描到管理端口后会提示填写访问令牌，输入一次后也会自动记住。退出存档时桥接信息会被移除，客户端回到连接页等待重新进入。若仍未发现，可在客户端中选择包含 <code>config/picturewall-web.properties</code> 的游戏目录，或手动输入地址、端口与访问令牌。</p>
+            <p>先安装 Picture Wall 1.8.4 模组并进入任意单机存档。模组启动管理面板后会在 <code>%APPDATA%/PictureWall/bridge.json</code> 写入本地桥接信息，并在管理端口上提供仅限本机访问的 <code>/api/bridge</code> 信息；桌面客户端会自动读取桥接文件或扫描 <code>127.0.0.1</code> 端口（默认 8765-8775，可在设置中修改）并连接，无需手动填写令牌。如果使用旧版模组，客户端扫描到管理端口后会提示填写访问令牌，输入一次后也会自动记住。退出存档时桥接信息会被移除，客户端回到连接页等待重新进入。若仍未发现，可在客户端中选择包含 <code>config/picturewall-web.properties</code> 的游戏目录，或手动输入地址、端口与访问令牌。</p>
           </details>
 
           <details class="faq-item reveal">
             <summary>支持 Minecraft 1.20.1 或手机版（Bedrock）吗？</summary>
-            <p>当前 1.8.3 面向 Minecraft 1.21.1。Minecraft 1.20.1 的 Fabric 版本在 <a href="https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13" target="_blank" rel="noopener">v1.5.13 发布页</a> 提供。手机版 Bedrock 不在支持范围内。</p>
+            <p>当前 1.8.4 面向 Minecraft 1.21.1。Minecraft 1.20.1 的 Fabric 版本在 <a href="https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13" target="_blank" rel="noopener">v1.5.13 发布页</a> 提供。手机版 Bedrock 不在支持范围内。</p>
           </details>
         </div>
       </div>
@@ -689,7 +692,7 @@
         <div class="cta-card reveal">
           <div class="cta-glow" aria-hidden="true"></div>
           <h2>准备好装饰你的世界了吗？</h2>
-          <p>下载 Picture Wall 1.8.3，把你的建筑、基地和展示墙变成专属画廊。</p>
+          <p>下载 Picture Wall 1.8.4，把你的建筑、基地和展示墙变成专属画廊。</p>
           <div class="hero-actions center">
             <a class="btn btn-primary" href="#download">立即下载</a>
             <a class="btn btn-secondary" href="https://github.com/TangYuxin1230/picturewall" target="_blank" rel="noopener">在 GitHub 查看项目</a>
@@ -729,7 +732,7 @@
       </div>
     </div>
     <div class="container footer-bottom">
-      <span>Picture Wall v1.8.3</span>
+      <span>Picture Wall v1.8.4</span>
       <span class="footer-dot">·</span>
       <span>Made for Minecraft 1.21.1</span>
     </div>

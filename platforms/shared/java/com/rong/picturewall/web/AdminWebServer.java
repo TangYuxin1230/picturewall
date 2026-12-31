@@ -26,7 +26,7 @@ public final class AdminWebServer {
   private static final int PORT_FALLBACK_ATTEMPTS = 10;
   private final String host;
   private final int requestedPort;
-  private final byte[] token;
+  private volatile byte[] token;
   private final String version;
   private final AdminPanelSource source;
   private final Logger logger;
@@ -50,6 +50,10 @@ public final class AdminWebServer {
 
   public int port() {
     return this.actualPort;
+  }
+
+  public void updateToken(String newToken) {
+    this.token = newToken == null ? new byte[0] : newToken.getBytes(StandardCharsets.UTF_8);
   }
 
   public synchronized boolean start() {
@@ -159,6 +163,15 @@ public final class AdminWebServer {
     return MessageDigest.isEqual(this.token, candidate.getBytes(StandardCharsets.UTF_8));
   }
 
+  private static boolean parseEnabled(String value) {
+    String normalized = value == null ? "" : value.trim().toLowerCase();
+    return switch (normalized) {
+      case "true", "1", "on", "yes" -> true;
+      case "false", "0", "off", "no" -> false;
+      default -> throw new IllegalArgumentException("参数 enabled 必须是 true 或 false");
+    };
+  }
+
   private static String decode(String value) {
     try {
       return URLDecoder.decode(value, StandardCharsets.UTF_8);
@@ -231,6 +244,42 @@ public final class AdminWebServer {
       }
       AdminSnapshot snapshot = this.source.snapshot();
       sendJson(exchange, 200, stateJson(snapshot));
+      return;
+    }
+    if ("/api/config".equals(path)) {
+      if (!"GET".equals(method)) {
+        sendJson(exchange, 405, messageJson(false, "只支持 GET 请求"));
+        return;
+      }
+      AdminSnapshot snapshot = this.source.snapshot();
+      if (snapshot.config == null) {
+        sendJson(exchange, 404, messageJson(false, "当前平台不支持在线读取配置"));
+        return;
+      }
+      sendJson(exchange, 200, "{\"ok\":true,\"config\":" + configJson(snapshot.config) + "}");
+      return;
+    }
+    if ("/api/config/update".equals(path)) {
+      if (!"POST".equals(method)) {
+        sendJson(exchange, 405, messageJson(false, "只支持 POST 请求"));
+        return;
+      }
+      try {
+        Map<String, String> params = readForm(exchange);
+        boolean enabled = parseEnabled(value(params, "enabled"));
+        String host = value(params, "host").trim();
+        int port = intValue(params, "port", 0);
+        String token = value(params, "token").trim();
+        String validation = AdminConfig.validateUpdate(host, port, token);
+        if (validation != null) {
+          sendJson(exchange, 400, messageJson(false, validation));
+          return;
+        }
+        AdminPanelSource.Result result = this.source.updateConfig(enabled, host, port, token);
+        sendJson(exchange, result.ok ? 200 : 400, messageJson(result.ok, result.message));
+      } catch (IllegalArgumentException exception) {
+        sendJson(exchange, 400, messageJson(false, exception.getMessage()));
+      }
       return;
     }
     if ("/api/display/update".equals(path)) {
@@ -446,6 +495,7 @@ public final class AdminWebServer {
     }
     builder.append("]},");
     builder.append("\"panel\":{\"host\":").append(quote(snapshot.panelHost)).append(",\"port\":").append(snapshot.panelPort).append("},");
+    builder.append("\"config\":").append(configJson(snapshot.config)).append(',');
     builder.append("\"displays\":[");
     List<AdminDisplay> displays = snapshot.displays;
     for (int index = 0; index < displays.size(); index++) {
@@ -474,6 +524,18 @@ public final class AdminWebServer {
     }
     builder.append("]}");
     return builder.toString();
+  }
+
+  private static String configJson(AdminConfigView config) {
+    if (config == null) {
+      return "null";
+    }
+    return "{\"enabled\":" + config.enabled
+        + ",\"host\":" + quote(config.host)
+        + ",\"port\":" + config.port
+        + ",\"token\":" + quote(config.token)
+        + ",\"configPath\":" + quote(config.configPath)
+        + ",\"liveUpdate\":true}";
   }
 
   private static String quote(String value) {

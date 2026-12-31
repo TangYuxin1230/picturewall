@@ -503,11 +503,15 @@ async function apiRequest(options) {
     headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8';
   }
   try {
+    const requestedTimeout = Number(options.timeout);
+    const timeoutMs = Number.isFinite(requestedTimeout) && requestedTimeout > 0
+      ? Math.min(requestedTimeout, REQUEST_TIMEOUT_MS)
+      : REQUEST_TIMEOUT_MS;
     const response = await fetch(url, {
       method,
       headers,
       body,
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+      signal: AbortSignal.timeout(timeoutMs)
     });
     const text = await response.text();
     let data = null;

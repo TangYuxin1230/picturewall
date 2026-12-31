@@ -64,7 +64,7 @@
 
       <div class="side-footer">
         <div class="side-status"><span class="status-dot" id="sideStatusDot"></span><span id="sideStatusText">连接中…</span></div>
-        <div class="side-meta">Picture Wall <span id="sideVersion">v1.8.3</span></div>
+        <div class="side-meta">Picture Wall <span id="sideVersion">v1.8.4</span></div>
         <div class="side-links">
           <a href="https://github.com/TangYuxin1230/picturewall" target="_blank" rel="noopener">GitHub</a>
           <a href="https://picturewall.lhj.cn" target="_blank" rel="noopener">官网</a>
@@ -139,7 +139,7 @@
             <section class="card">
               <header class="card-head">
                 <h2>服务器信息</h2>
-                <span class="pill pill-soft">v<span id="serverVersion">1.8.3</span></span>
+                <span class="pill pill-soft">v<span id="serverVersion">1.8.4</span></span>
               </header>
               <div class="info-list" id="serverInfo"></div>
             </section>
@@ -216,9 +216,39 @@
                 <span class="pill pill-soft">HTTP</span>
               </header>
               <div class="info-list" id="panelInfo"></div>
+              <form id="configForm" class="config-form" novalidate hidden>
+                <div class="config-grid">
+                  <label class="field">
+                    <span>管理面板</span>
+                    <select id="configEnabled">
+                      <option value="true">启用</option>
+                      <option value="false">禁用</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>端口</span>
+                    <input id="configPort" type="number" min="1" max="65535" step="1" autocomplete="off">
+                  </label>
+                  <label class="field">
+                    <span>监听地址</span>
+                    <input id="configHost" type="text" maxlength="255" placeholder="0.0.0.0 或 127.0.0.1" autocomplete="off" spellcheck="false">
+                  </label>
+                  <label class="field">
+                    <span>访问令牌</span>
+                    <input id="configToken" type="password" maxlength="128" autocomplete="off" spellcheck="false">
+                  </label>
+                </div>
+                <p class="field-hint">保存后会写入配置文件并立即应用：修改令牌会立即生效；修改监听地址或端口会重启管理面板，需要使用新地址重新打开页面；禁用面板后将无法从网页重新启用，需手动编辑配置文件。</p>
+                <p class="field-error" id="configError" hidden></p>
+                <div class="config-actions">
+                  <button class="btn btn-primary btn-sm" type="submit" id="configSubmit">保存并应用</button>
+                  <span class="field-hint" id="configSavedNote"></span>
+                </div>
+              </form>
+              <p class="field-hint" id="configUnavailable" hidden>当前模组版本不支持在线读取配置，请编辑配置文件或升级到 Picture Wall 1.8.4。</p>
               <div class="callout">
                 <strong>修改端口 / 监听地址</strong>
-                <p id="portHelp">编辑配置文件中的 <code>port</code> 与 <code>host</code> 字段，然后重启服务器生效。Spigot / Paper / Leaf 可修改后执行 <code>/picturewall reload</code> 热重载。</p>
+                <p id="portHelp">可直接在上方修改并应用，也可以编辑配置文件后重启服务器。Spigot / Paper / Leaf 也可执行 <code>/picturewall reload</code> 热重载。</p>
               </div>
               <div class="callout callout-warn">
                 <strong>安全提示</strong>

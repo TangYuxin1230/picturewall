@@ -1,6 +1,7 @@
 package com.rong.picturewall;
 
 import com.rong.picturewall.web.AdminConfig;
+import com.rong.picturewall.web.AdminConfigView;
 import com.rong.picturewall.web.AdminDiscovery;
 import com.rong.picturewall.web.AdminDisplay;
 import com.rong.picturewall.web.AdminLayout;
@@ -35,13 +36,13 @@ import net.minecraftforge.fml.loading.FMLPaths;
 
 public final class PictureWallWebAdmin {
    private static final Logger WEB_LOG = Logger.getLogger("picturewall-web");
-   private static final String VERSION = "1.8.3";
+   private static final String VERSION = "1.8.4";
    private static final String PLATFORM = "Forge";
-   private static AdminWebServer webServer;
-   private static AdminConfig config;
-   private static MinecraftServer server;
+   private static volatile AdminWebServer webServer;
+   private static volatile AdminConfig config;
+   private static volatile MinecraftServer server;
    private static long startedAt;
-   private static boolean discoveryPublished;
+   private static volatile boolean discoveryPublished;
 
    private PictureWallWebAdmin() {
    }
@@ -61,49 +62,99 @@ public final class PictureWallWebAdmin {
             PictureWallMod.LOGGER.info("Picture Wall admin panel is disabled in config");
             return;
          }
-         AdminWebServer created = new AdminWebServer(loaded.host, loaded.port, loaded.token, VERSION, new Source(), WEB_LOG);
-         webServer = created;
-         if (created.start()) {
-            PictureWallMod.LOGGER.info(
-               "Picture Wall admin panel started: http://{}:{} (token in {})",
-               created.displayHost(),
-               created.port(),
-               loaded.filePath
-            );
-            if (event.getServer().isSingleplayer()) {
-               String worldName = event.getServer().getWorldData().getLevelName();
-               AdminDiscovery.publish(
-                  WEB_LOG,
-                  loaded,
-                  VERSION,
-                  PLATFORM,
-                  event.getServer().getServerVersion(),
-                  worldName == null || worldName.isBlank() ? "Singleplayer World" : worldName,
-                  created.displayHost(),
-                  created.port(),
-                  loaded.token,
-                  FMLPaths.GAMEDIR.get(),
-                  loaded.filePath
-               );
-               discoveryPublished = true;
-            }
-         } else {
-            PictureWallMod.LOGGER.warn("Picture Wall admin panel failed to start on port {} and the next 10 ports", loaded.port);
-         }
+         startWebPanel();
       } catch (RuntimeException exception) {
          PictureWallMod.LOGGER.error("Could not start Picture Wall admin panel", exception);
       }
    }
 
-   private static void onServerStopping(ServerStoppingEvent event) {
+   private static synchronized boolean startWebPanel() {
+      MinecraftServer current = server;
+      AdminConfig loaded = config;
+      if (current == null || loaded == null) {
+         return false;
+      }
+      AdminWebServer created = new AdminWebServer(loaded.host, loaded.port, loaded.token, VERSION, new Source(), WEB_LOG);
+      if (!created.start()) {
+         webServer = null;
+         PictureWallMod.LOGGER.warn("Picture Wall admin panel failed to start on port {} and the next 10 ports", loaded.port);
+         return false;
+      }
+      webServer = created;
+      PictureWallMod.LOGGER.info(
+         "Picture Wall admin panel started: http://{}:{} (token in {})",
+         created.displayHost(),
+         created.port(),
+         loaded.filePath
+      );
+      publishDiscovery(current);
+      return true;
+   }
+
+   private static void publishDiscovery(MinecraftServer current) {
+      AdminWebServer active = webServer;
+      AdminConfig loaded = config;
+      if (active == null || loaded == null || current == null || !current.isSingleplayer()) {
+         return;
+      }
+      String worldName = current.getWorldData().getLevelName();
+      AdminDiscovery.publish(
+         WEB_LOG,
+         loaded,
+         VERSION,
+         PLATFORM,
+         current.getServerVersion(),
+         worldName == null || worldName.isBlank() ? "Singleplayer World" : worldName,
+         active.displayHost(),
+         active.port(),
+         loaded.token,
+         FMLPaths.GAMEDIR.get(),
+         loaded.filePath
+      );
+      discoveryPublished = true;
+   }
+
+   private static synchronized void stopWebPanel(boolean clearDiscovery) {
       if (webServer != null) {
          webServer.stop();
          webServer = null;
       }
-      if (discoveryPublished) {
+      if (clearDiscovery && discoveryPublished) {
          AdminDiscovery.clear(WEB_LOG);
          discoveryPublished = false;
       }
+   }
+
+   private static synchronized void restartWebPanel() {
+      if (webServer != null) {
+         webServer.stop();
+         webServer = null;
+      }
+      AdminConfig loaded = config;
+      MinecraftServer current = server;
+      if (loaded == null || current == null) {
+         return;
+      }
+      if (!loaded.enabled) {
+         if (discoveryPublished) {
+            AdminDiscovery.clear(WEB_LOG);
+            discoveryPublished = false;
+         }
+         PictureWallMod.LOGGER.info("Picture Wall admin panel is disabled in config");
+         return;
+      }
+      if (!startWebPanel() && discoveryPublished) {
+         AdminDiscovery.clear(WEB_LOG);
+         discoveryPublished = false;
+      }
+   }
+
+   private static void scheduleWebPanelRestart() {
+      CompletableFuture.delayedExecutor(500, TimeUnit.MILLISECONDS).execute(PictureWallWebAdmin::restartWebPanel);
+   }
+
+   private static void onServerStopping(ServerStoppingEvent event) {
+      stopWebPanel(true);
       server = null;
    }
 
@@ -326,7 +377,14 @@ public final class PictureWallWebAdmin {
                uptime,
                false,
                players,
-               displays
+               displays,
+               new AdminConfigView(
+                  config.enabled,
+                  config.host,
+                  config.port,
+                  config.token,
+                  config.filePath
+               )
             );
          });
       }
@@ -374,6 +432,52 @@ public final class PictureWallWebAdmin {
             return result;
          }
          return Result.ok("Frame image cleared (the frame block is kept)");
+      }
+
+      @Override
+      public Result updateConfig(boolean enabled, String host, int port, String token) {
+         AdminConfig loaded = config;
+         if (loaded == null) {
+            return Result.error("Configuration is not loaded");
+         }
+         String normalizedHost = host == null ? "" : host.trim();
+         String normalizedToken = token == null ? "" : token.trim();
+         String validation = AdminConfig.validateUpdate(normalizedHost, port, normalizedToken);
+         if (validation != null) {
+            return Result.error(validation);
+         }
+         synchronized (PictureWallWebAdmin.class) {
+            boolean oldEnabled = loaded.enabled;
+            String oldHost = loaded.host;
+            int oldPort = loaded.port;
+            String oldToken = loaded.token;
+            boolean sameBinding = oldEnabled == enabled && oldHost.equals(normalizedHost) && oldPort == port;
+            loaded.enabled = enabled;
+            loaded.host = normalizedHost;
+            loaded.port = port;
+            loaded.token = normalizedToken;
+            if (!loaded.save(WEB_LOG)) {
+               loaded.enabled = oldEnabled;
+               loaded.host = oldHost;
+               loaded.port = oldPort;
+               loaded.token = oldToken;
+               return Result.error("Could not write config file: " + loaded.filePath);
+            }
+            if (!enabled) {
+               scheduleWebPanelRestart();
+               return Result.ok("Configuration saved: admin panel disabled and shutting down; edit the config file to re-enable it");
+            }
+            if (sameBinding) {
+               AdminWebServer active = webServer;
+               if (active != null) {
+                  active.updateToken(normalizedToken);
+                  publishDiscovery(server);
+               }
+               return Result.ok(oldToken.equals(normalizedToken) ? "Configuration saved and applied" : "Configuration saved and applied (access token updated)");
+            }
+            scheduleWebPanelRestart();
+            return Result.ok("Configuration saved; admin panel is restarting on " + normalizedHost + ":" + port);
+         }
       }
 
       @Override

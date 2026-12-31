@@ -150,6 +150,26 @@ public final class PictureWallPlugin extends JavaPlugin {
       return this.startedAt;
    }
 
+   boolean isWebPanelEnabled() {
+      return this.webPanelEnabled;
+   }
+
+   void updateWebPanelConfig(boolean enabled, String host, int port, String token) {
+      this.getConfig().set("web-panel.enabled", enabled);
+      this.getConfig().set("web-panel.host", host);
+      this.getConfig().set("web-panel.port", port);
+      this.getConfig().set("web-panel.token", token);
+      this.saveConfig();
+      this.webPanelEnabled = enabled;
+      this.webPanelHost = host;
+      this.webPanelPort = port;
+      this.webPanelToken = token;
+   }
+
+   void scheduleRestartWebPanel() {
+      Bukkit.getScheduler().runTaskLater(this, this::restartWebPanel, 10L);
+   }
+
    String getWebPanelHost() {
       return this.webPanelHost;
    }

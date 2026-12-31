@@ -18,6 +18,7 @@ public final class AdminSnapshot {
   public final boolean canRemoveDisplays;
   public final List<String> players;
   public final List<AdminDisplay> displays;
+  public final AdminConfigView config;
 
   public AdminSnapshot(
       String serverName,
@@ -34,7 +35,8 @@ public final class AdminSnapshot {
       long uptimeSeconds,
       boolean canRemoveDisplays,
       List<String> players,
-      List<AdminDisplay> displays
+      List<AdminDisplay> displays,
+      AdminConfigView config
   ) {
     this.serverName = serverName;
     this.platform = platform;
@@ -51,5 +53,6 @@ public final class AdminSnapshot {
     this.canRemoveDisplays = canRemoveDisplays;
     this.players = players;
     this.displays = displays;
+    this.config = config;
   }
 }
