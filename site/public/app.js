@@ -102,7 +102,7 @@
   });
 
   // Active nav link highlight
-  const sectionIds = ["features", "showcase", "panel", "download", "install", "recipes", "faq"];
+  const sectionIds = ["features", "showcase", "panel", "desktop", "download", "install", "recipes", "faq"];
   const sections = sectionIds
     .map((id) => document.getElementById(id))
     .filter((section) => section !== null);

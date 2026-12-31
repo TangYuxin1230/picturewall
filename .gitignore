@@ -3,3 +3,5 @@ build/
 .idea/
 *.iml
 dist/
+desktop/node_modules/
+desktop/release/

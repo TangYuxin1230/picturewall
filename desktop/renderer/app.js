@@ -1,0 +1,2595 @@
+(() => {
+  'use strict';
+
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+
+  const VIEW_META = {
+    dashboard: { title: '总览', subtitle: '实时掌握单机世界中的画框与媒体状态' },
+    displays: { title: '画框管理', subtitle: '搜索、筛选并在线修改画框画面与裁剪' },
+    media: { title: '媒体库', subtitle: '管理单机存档的本地图片、GIF 与 MP4' },
+    connection: { title: '游戏连接', subtitle: '查看本地桥接信息或切换连接地址' },
+    settings: { title: '设置', subtitle: '桌面客户端偏好与本地路径' }
+  };
+
+  const state = {
+    info: null,
+    settings: null,
+    candidates: [],
+    connection: null,
+    snapshot: null,
+    displays: [],
+    currentView: 'dashboard',
+    displayQuery: '',
+    displayFilter: 'all',
+    media: { entries: [], dir: null, query: '', loaded: false, loading: false },
+    drawer: null,
+    confirmAction: null,
+    refreshTimer: null,
+    refreshInFlight: false,
+    pollFailures: 0,
+    connectionLost: false,
+    landingBusy: false,
+    discoveryTimer: null,
+    failedAutoKeys: new Set(),
+    suppressAutoConnect: false,
+    activity: loadActivity()
+  };
+
+  function icon(name, className = '') {
+    return `<svg class="icon ${className}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatBytes(bytes) {
+    const value = Number(bytes) || 0;
+    if (value < 1024) {
+      return `${value} B`;
+    }
+    if (value < 1024 * 1024) {
+      return `${(value / 1024).toFixed(1)} KB`;
+    }
+    return `${(value / 1024 / 1024).toFixed(1)} MB`;
+  }
+
+  function formatDuration(seconds) {
+    const total = Math.max(0, Math.floor(Number(seconds) || 0));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    if (hours > 0) {
+      return `${hours} 小时 ${minutes} 分钟`;
+    }
+    if (minutes > 0) {
+      return `${minutes} 分 ${secs} 秒`;
+    }
+    return `${secs} 秒`;
+  }
+
+  function formatTime(timestamp) {
+    const date = new Date(timestamp);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  }
+
+  function worldLabel(world) {
+    if (!world) {
+      return '未知维度';
+    }
+    if (world === 'minecraft:overworld') {
+      return '主世界';
+    }
+    if (world === 'minecraft:the_nether') {
+      return '下界';
+    }
+    if (world === 'minecraft:the_end') {
+      return '末地';
+    }
+    return world;
+  }
+
+  function kindLabel(kind) {
+    if (kind === 'frame') {
+      return '自定义画框';
+    }
+    if (kind === 'map') {
+      return '地图画框组';
+    }
+    return kind || '画框';
+  }
+
+  function sourceLabel(source) {
+    if (!source) {
+      return '未设置画面';
+    }
+    if (source.startsWith('local:')) {
+      return `本地 · ${source.slice(6)}`;
+    }
+    return source;
+  }
+
+  function safeImageSrc(source) {
+    if (!source || typeof source !== 'string') {
+      return null;
+    }
+    const trimmed = source.trim();
+    if (trimmed.startsWith('local:')) {
+      const filename = trimmed.slice('local:'.length);
+      if (!/^[A-Za-z0-9._-]{1,128}$/.test(filename) || filename === '.' || filename === '..') {
+        return null;
+      }
+      return `pwmedia://media/${encodeURIComponent(filename)}`;
+    }
+    try {
+      const url = new URL(trimmed);
+      if (url.protocol === 'http:' || url.protocol === 'https:') {
+        return url.toString();
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  function isVideoLikeSource(source) {
+    if (!source) {
+      return false;
+    }
+    const lower = source.split('?')[0].split('#')[0].toLowerCase();
+    return lower.endsWith('.mp4') || lower.endsWith('.m3u8') || lower.endsWith('.mpd');
+  }
+
+  function validateSourceInput(source) {
+    const trimmed = (source || '').trim();
+    if (!trimmed) {
+      return null;
+    }
+    if (trimmed.length > 2048) {
+      return '图片来源不能超过 2048 个字符';
+    }
+    if (trimmed.startsWith('local:')) {
+      const filename = trimmed.slice('local:'.length);
+      if (!/^[A-Za-z0-9._-]{1,128}$/.test(filename) || filename === '.' || filename === '..') {
+        return 'local: 后只能填写已导入媒体的文件名';
+      }
+      return null;
+    }
+    try {
+      const url = new URL(trimmed);
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+        return '仅支持 HTTP(S) 图片 / 视频网址或 local: 本地媒体';
+      }
+      if (!url.hostname) {
+        return '网址缺少主机名';
+      }
+      return null;
+    } catch {
+      return '请输入完整的 HTTP(S) 网址或 local: 文件名';
+    }
+  }
+
+  function validateCrop(crop) {
+    const values = crop.map((value) => Number(value) || 0);
+    if (values.some((value) => value < 0 || value > 99)) {
+      return '裁剪值必须在 0 到 99 之间';
+    }
+    if (values[0] + values[2] >= 100) {
+      return '左侧与右侧裁剪之和必须小于 100';
+    }
+    if (values[1] + values[3] >= 100) {
+      return '顶部与底部裁剪之和必须小于 100';
+    }
+    return null;
+  }
+
+  function loadActivity() {
+    try {
+      const raw = JSON.parse(localStorage.getItem('picturewall-desktop-activity') || '[]');
+      return Array.isArray(raw) ? raw.slice(0, 24) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function logActivity(text) {
+    state.activity.unshift({ time: Date.now(), text });
+    state.activity = state.activity.slice(0, 24);
+    try {
+      localStorage.setItem('picturewall-desktop-activity', JSON.stringify(state.activity));
+    } catch {
+      // ignore storage failures
+    }
+    if (state.currentView === 'dashboard' && state.connection) {
+      renderView();
+    }
+  }
+
+  function toast(message, kind = 'info') {
+    const root = $('#toastRoot');
+    const el = document.createElement('div');
+    const iconName = kind === 'success' ? 'check' : kind === 'error' ? 'alert' : 'info';
+    el.className = `toast ${kind}`;
+    el.innerHTML = `<span class="toast-icon">${icon(iconName)}</span><span>${escapeHtml(message)}</span>`;
+    root.appendChild(el);
+    const remove = () => {
+      if (!el.isConnected) {
+        return;
+      }
+      el.classList.add('leaving');
+      setTimeout(() => el.remove(), 220);
+    };
+    setTimeout(remove, kind === 'error' ? 5200 : 3600);
+    el.addEventListener('click', remove);
+  }
+
+  function copyText(text, label = '已复制') {
+    window.pw.copyText(text).then(() => toast(label, 'success'));
+  }
+
+  function bindImageFallbacks(root) {
+    $$('img[data-fallback]', root).forEach((img) => {
+      if (img.dataset.fallbackBound === '1') {
+        return;
+      }
+      img.dataset.fallbackBound = '1';
+      img.addEventListener('error', () => {
+        const container = img.parentElement;
+        img.remove();
+        if (container && container.classList.contains('display-thumb')) {
+          container.classList.add('empty');
+          const extra = container.querySelector('.thumb-badges');
+          const content = document.createElement('div');
+          content.className = 'thumb-empty-content';
+          content.innerHTML = `${icon('alert')}<span>预览加载失败</span>`;
+          container.insertBefore(content, extra || null);
+        }
+      }, { once: true });
+    });
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Landing & discovery                                                     */
+  /* ----------------------------------------------------------------------- */
+
+  function candidateKey(candidate) {
+    return `${candidate.baseUrl}|${candidate.token}`;
+  }
+
+  function showLandingView() {
+    $('#landingView').classList.remove('hidden');
+    $('#appView').classList.add('hidden');
+  }
+
+  function showAppView() {
+    $('#landingView').classList.add('hidden');
+    $('#appView').classList.remove('hidden');
+  }
+
+  function showLostNotice(text) {
+    const el = $('#lostNotice');
+    if (!text) {
+      el.classList.add('hidden');
+      el.textContent = '';
+      return;
+    }
+    el.textContent = text;
+    el.classList.remove('hidden');
+  }
+
+  function showManualError(message) {
+    const el = $('#manualError');
+    if (!message) {
+      el.classList.add('hidden');
+      el.textContent = '';
+      return;
+    }
+    el.textContent = message;
+    el.classList.remove('hidden');
+  }
+
+  function landingCandidatesHtml() {
+    if (state.candidates.length === 0) {
+      return `
+        <div class="detected-empty">
+          ${icon('wifi-off')}
+          <strong>等待单机世界启动</strong>
+          <span>进入 Minecraft 单机存档后，这里会自动出现连接卡片</span>
+        </div>`;
+    }
+    return state.candidates.map((candidate) => {
+      const online = Boolean(candidate.online);
+      const metaParts = [];
+      if (candidate.platform) metaParts.push(candidate.platform);
+      if (candidate.minecraftVersion) metaParts.push(`MC ${candidate.minecraftVersion}`);
+      if (candidate.world) metaParts.push(candidate.world);
+      metaParts.push(candidate.baseUrl.replace(/^https?:\/\//, ''));
+      return `
+        <div class="detected-card ${online ? 'online' : ''}" data-candidate-id="${escapeHtml(candidate.id)}">
+          <div class="detected-icon">${icon(online ? 'gamepad' : 'monitor')}</div>
+          <div class="detected-main">
+            <div class="detected-name">
+              <span>${escapeHtml(candidate.name || 'Picture Wall')}</span>
+              ${online ? '<span class="badge badge-success">运行中</span>' : '<span class="badge badge-muted">未运行</span>'}
+            </div>
+            <div class="detected-meta">${escapeHtml(metaParts.join(' · '))}</div>
+          </div>
+          <button class="btn ${online ? 'btn-primary' : 'btn-ghost'} btn-sm detected-action" data-act="landing-connect" data-id="${escapeHtml(candidate.id)}">
+            ${online ? '连接' : '重试'}
+          </button>
+        </div>`;
+    }).join('');
+  }
+
+  function renderLandingCandidates() {
+    $('#detectedList').innerHTML = landingCandidatesHtml();
+  }
+
+  function prefillManualFromLast() {
+    const last = state.settings && state.settings.lastConnection;
+    if (!last || !last.baseUrl) {
+      return;
+    }
+    try {
+      const parsed = new URL(last.baseUrl);
+      $('#manualHost').value = parsed.hostname;
+      $('#manualPort').value = parsed.port || '8765';
+      if (last.token) {
+        $('#manualToken').value = last.token;
+      }
+    } catch {
+      // ignore invalid saved connection
+    }
+  }
+
+  async function refreshDiscovery(options = {}) {
+    const { silent = false, autoConnectAttempt = false } = options;
+    if (!silent) {
+      $('#landingRefresh').classList.add('spinning');
+    }
+    try {
+      const result = await window.pw.discover();
+      if (result && result.ok) {
+        state.candidates = result.candidates || [];
+        if (!state.connection) {
+          renderLandingCandidates();
+        }
+        if (autoConnectAttempt) {
+          maybeAutoConnect();
+        }
+      } else if (!silent) {
+        toast((result && result.error) || '检测本地游戏失败', 'error');
+      }
+    } catch (error) {
+      if (!silent) {
+        toast(error.message || '检测本地游戏失败', 'error');
+      }
+    } finally {
+      $('#landingRefresh').classList.remove('spinning');
+    }
+  }
+
+  function maybeAutoConnect() {
+    if (state.connection || state.landingBusy || state.suppressAutoConnect) {
+      return;
+    }
+    if (!state.settings || state.settings.autoConnect === false) {
+      return;
+    }
+    const online = state.candidates.filter((candidate) => candidate.online);
+    if (online.length === 0) {
+      return;
+    }
+    let target = null;
+    const last = state.settings.lastConnection;
+    if (last && last.baseUrl) {
+      target = online.find((candidate) => candidate.baseUrl === last.baseUrl && candidate.token === last.token) ||
+        online.find((candidate) => candidate.baseUrl === last.baseUrl);
+    }
+    if (!target && online.length === 1) {
+      target = online[0];
+    }
+    if (!target) {
+      return;
+    }
+    if (state.failedAutoKeys.has(candidateKey(target))) {
+      return;
+    }
+    connectCandidate(target, { auto: true });
+  }
+
+  function startDiscoveryWatcher() {
+    clearInterval(state.discoveryTimer);
+    state.discoveryTimer = setInterval(() => {
+      if (state.connection || state.landingBusy) {
+        return;
+      }
+      refreshDiscovery({ silent: true, autoConnectAttempt: true });
+    }, 2500);
+  }
+
+  async function manualRefreshDiscovery() {
+    state.failedAutoKeys.clear();
+    showLostNotice(state.connectionLost ? '正在等待游戏重新连接…' : '');
+    await refreshDiscovery({ silent: false, autoConnectAttempt: true });
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Connection                                                              */
+  /* ----------------------------------------------------------------------- */
+
+  async function api(method, path, body = null, target = null, timeout = null) {
+    const conn = target || state.connection;
+    if (!conn) {
+      return { ok: false, status: 0, error: '尚未连接游戏' };
+    }
+    const result = await window.pw.request({
+      baseUrl: conn.baseUrl,
+      token: conn.token,
+      method,
+      path,
+      body,
+      timeout
+    });
+    if (result && result.status === 401) {
+      result.error = '访问令牌无效或未提供，请检查配置文件中的 token';
+    }
+    return result;
+  }
+
+  function candidateFromManualFields(host, portText, token, gameDir) {
+    const cleanHost = host.trim();
+    const port = Number.parseInt(portText.trim(), 10);
+    const cleanToken = token.trim();
+    if (!cleanHost) {
+      throw new Error('请填写服务器地址');
+    }
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new Error('端口必须是 1 到 65535 之间的整数');
+    }
+    if (!cleanToken) {
+      throw new Error('请填写访问令牌');
+    }
+    const hostPart = cleanHost.includes(':') && !cleanHost.startsWith('[') ? `[${cleanHost}]` : cleanHost;
+    const baseUrl = `http://${hostPart}:${port}`;
+    return {
+      id: `manual-${Date.now()}`,
+      source: 'manual',
+      name: '手动连接',
+      host: cleanHost,
+      port,
+      baseUrl,
+      token: cleanToken,
+      platform: '',
+      version: '',
+      minecraftVersion: '',
+      world: '',
+      gameDir: gameDir || (state.settings && state.settings.gameDir) || null,
+      mediaDir: null,
+      configPath: '',
+      singleplayer: true,
+      online: true,
+      updatedAt: Date.now()
+    };
+  }
+
+  async function connectCandidate(candidate, options = {}) {
+    const { auto = false } = options;
+    if (state.landingBusy) {
+      return;
+    }
+    state.landingBusy = true;
+    if (!auto) {
+      state.suppressAutoConnect = false;
+      showManualError('');
+    }
+    renderLandingCandidates();
+    $$('#detectedList [data-act="landing-connect"]').forEach((btn) => {
+      if (btn.dataset.id === candidate.id) {
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner"></span>';
+      }
+    });
+    try {
+      const health = await api('GET', '/api/health', null, candidate);
+      if (!health.ok || !health.data || health.data.app !== 'PictureWall') {
+        throw new Error(health.error || '目标不是 Picture Wall 管理面板');
+      }
+      const response = await api('GET', '/api/state', null, candidate);
+      if (!response.ok || !response.data || response.data.ok !== true) {
+        throw new Error(response.error || '连接失败，请检查访问令牌');
+      }
+      const snapshot = response.data;
+      const merged = {
+        ...candidate,
+        platform: snapshot.server?.platform || candidate.platform || '',
+        version: snapshot.server?.version || health.data.version || candidate.version || '',
+        minecraftVersion: snapshot.server?.minecraftVersion || candidate.minecraftVersion || '',
+        world: snapshot.server?.name || candidate.world || '',
+        name: snapshot.server?.name || candidate.name || 'Picture Wall',
+        online: true
+      };
+      state.connection = merged;
+      state.snapshot = snapshot;
+      state.displays = Array.isArray(snapshot.displays) ? snapshot.displays : [];
+      state.connectionLost = false;
+      state.pollFailures = 0;
+      state.failedAutoKeys.delete(candidateKey(merged));
+      state.media = { entries: [], dir: null, query: '', loaded: false, loading: false };
+      showManualError('');
+      showLostNotice('');
+      await persistConnection(merged);
+      if (merged.gameDir) {
+        await window.pw.setMediaRoot(merged.gameDir);
+      }
+      showAppView();
+      navigate(state.currentView || 'dashboard');
+      toast(auto ? `已自动连接 ${merged.world || merged.name}` : `已连接 ${merged.world || merged.name}`, 'success');
+      startAutoRefresh();
+      updateRefreshStatus();
+      if (merged.gameDir) {
+        loadMedia({ silent: true });
+      }
+    } catch (error) {
+      const message = error.message || '连接失败';
+      if (auto) {
+        state.failedAutoKeys.add(candidateKey(candidate));
+        showLostNotice(`自动连接失败：${message}`);
+      } else {
+        showManualError(message);
+        toast(message, 'error');
+      }
+    } finally {
+      state.landingBusy = false;
+      if (!state.connection) {
+        renderLandingCandidates();
+      }
+    }
+  }
+
+  async function persistConnection(candidate) {
+    const last = {
+      id: candidate.id,
+      source: candidate.source,
+      name: candidate.name,
+      host: candidate.host,
+      port: candidate.port,
+      baseUrl: candidate.baseUrl,
+      token: candidate.token,
+      platform: candidate.platform,
+      version: candidate.version,
+      minecraftVersion: candidate.minecraftVersion,
+      world: candidate.world,
+      gameDir: candidate.gameDir,
+      mediaDir: candidate.mediaDir,
+      configPath: candidate.configPath,
+      singleplayer: candidate.singleplayer,
+      updatedAt: Date.now()
+    };
+    const existing = (state.settings.savedConnections || []).filter((item) =>
+      item && item.baseUrl && !(item.baseUrl === last.baseUrl && item.token === last.token)
+    );
+    const saved = [last, ...existing].slice(0, 8);
+    const patch = {
+      lastConnection: last,
+      savedConnections: saved
+    };
+    if (last.gameDir) {
+      patch.gameDir = last.gameDir;
+    }
+    state.settings = await window.pw.saveSettings(patch);
+  }
+
+  function disconnect() {
+    stopAutoRefresh();
+    state.connection = null;
+    state.snapshot = null;
+    state.displays = [];
+    state.connectionLost = false;
+    state.pollFailures = 0;
+    state.suppressAutoConnect = true;
+    state.media = { entries: [], dir: null, query: '', loaded: false, loading: false };
+    closeAllOverlays();
+    showLostNotice('');
+    showLandingView();
+    renderLandingCandidates();
+    toast('已断开连接');
+  }
+
+  async function returnToLandingLost() {
+    stopAutoRefresh();
+    state.connectionLost = true;
+    state.suppressAutoConnect = false;
+    state.connection = null;
+    state.snapshot = null;
+    state.displays = [];
+    state.pollFailures = 0;
+    closeAllOverlays();
+    showLandingView();
+    showLostNotice('单机存档已关闭或游戏已退出。重新进入存档后会自动连接。');
+    await refreshDiscovery({ silent: true, autoConnectAttempt: false });
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Polling                                                                 */
+  /* ----------------------------------------------------------------------- */
+
+  function stopAutoRefresh() {
+    clearInterval(state.refreshTimer);
+    state.refreshTimer = null;
+  }
+
+  function startAutoRefresh() {
+    stopAutoRefresh();
+    const seconds = Number(state.settings.autoRefreshSeconds);
+    if (!seconds || seconds <= 0) {
+      $('#refreshStatus').textContent = '自动刷新已关闭';
+      if (state.connection) {
+        updateRefreshStatus();
+      }
+      return;
+    }
+    state.refreshTimer = setInterval(() => {
+      if (!state.connection || state.refreshInFlight) {
+        return;
+      }
+      if (document.hidden) {
+        return;
+      }
+      refreshState({ silent: true });
+    }, seconds * 1000);
+  }
+
+  function updateRefreshStatus() {
+    const el = $('#refreshStatus');
+    if (!el) {
+      return;
+    }
+    const seconds = Number(state.settings && state.settings.autoRefreshSeconds);
+    if (state.connectionLost) {
+      el.textContent = '等待重新连接…';
+    } else if (!seconds || seconds <= 0) {
+      el.textContent = '手动刷新';
+    } else {
+      el.textContent = `更新于 ${formatTime(Date.now())}`;
+    }
+  }
+
+  async function refreshState(options = {}) {
+    const { manual = false, silent = false } = options;
+    if (!state.connection || state.refreshInFlight) {
+      return;
+    }
+    state.refreshInFlight = true;
+    try {
+      const response = await api('GET', '/api/state');
+      if (response.ok && response.data && response.data.ok === true) {
+        state.snapshot = response.data;
+        state.displays = Array.isArray(response.data.displays) ? response.data.displays : [];
+        state.pollFailures = 0;
+        state.connectionLost = false;
+        if (state.connection) {
+          state.connection.world = response.data.server?.name || state.connection.world;
+          state.connection.platform = response.data.server?.platform || state.connection.platform;
+          state.connection.version = response.data.server?.version || state.connection.version;
+          state.connection.minecraftVersion = response.data.server?.minecraftVersion || state.connection.minecraftVersion;
+        }
+        $('#lostBanner').classList.add('hidden');
+        $('#sideStatusDot').className = 'status-dot online';
+        updateRefreshStatus();
+        updateChrome();
+        const overlaysOpen = $('#overlayRoot').children.length > 0;
+        if (!overlaysOpen) {
+          renderView();
+        } else if (state.drawer) {
+          // keep drawer content stable while editing
+        }
+        if (manual) {
+          toast('状态已刷新', 'success');
+        }
+      } else {
+        handlePollFailure(response.error || '无法读取游戏状态', { manual, silent });
+      }
+    } catch (error) {
+      handlePollFailure(error.message || '无法读取游戏状态', { manual, silent });
+    } finally {
+      state.refreshInFlight = false;
+    }
+  }
+
+  function handlePollFailure(message, options) {
+    state.pollFailures += 1;
+    const { manual = false } = options;
+    if (manual) {
+      toast(message, 'error');
+    }
+    if (state.pollFailures >= 2 || manual) {
+      if (options.silent && !manual) {
+        returnToLandingLost();
+      } else if (manual) {
+        state.connectionLost = true;
+        $('#lostBanner').classList.remove('hidden');
+        $('#sideStatusDot').className = 'status-dot offline';
+        updateRefreshStatus();
+        toast(message, 'error');
+      }
+    } else {
+      $('#lostBanner').classList.remove('hidden');
+      $('#sideStatusDot').className = 'status-dot offline';
+      updateRefreshStatus();
+    }
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* App shell                                                               */
+  /* ----------------------------------------------------------------------- */
+
+  function updateChrome() {
+    const snapshot = state.snapshot;
+    const conn = state.connection;
+    if (!snapshot || !conn) {
+      return;
+    }
+    const server = snapshot.server || {};
+    $('#sideWorldName').textContent = server.name || conn.world || '单机世界';
+    $('#sideConnectionMeta').textContent = `${server.platform || conn.platform || 'Minecraft'} · ${server.minecraftVersion || conn.minecraftVersion || '1.21.1'}`;
+    $('#sideBaseUrl').textContent = conn.baseUrl.replace(/^https?:\/\//, '');
+    const displayCount = state.displays.length || server.frameCount || 0;
+    $('#navDisplayCount').textContent = String(displayCount);
+    const mediaCount = state.media.loaded ? state.media.entries.length : '';
+    $('#navMediaCount').textContent = mediaCount === '' ? '' : String(mediaCount);
+    $('#appVersion').textContent = state.info?.version || server.version || '1.8.0';
+  }
+
+  function navigate(view) {
+    if (!VIEW_META[view]) {
+      view = 'dashboard';
+    }
+    state.currentView = view;
+    $$('#mainNav .nav-item').forEach((button) => {
+      button.classList.toggle('active', button.dataset.view === view);
+    });
+    const meta = VIEW_META[view];
+    $('#pageTitle').textContent = meta.title;
+    updateSubtitle();
+    renderView();
+  }
+
+  function updateSubtitle() {
+    const server = state.snapshot?.server;
+    const meta = VIEW_META[state.currentView];
+    if (!meta) {
+      return;
+    }
+    if (state.currentView === 'dashboard' && server) {
+      $('#pageSubtitle').textContent = `${server.name || '单机世界'} · ${server.platform || 'Minecraft'} ${server.minecraftVersion || ''}`.trim();
+      return;
+    }
+    if (state.currentView === 'displays' && server) {
+      $('#pageSubtitle').textContent = `共 ${state.displays.length} 个画框 · ${server.canRemoveDisplays ? '支持删除画框组' : '画框方块由游戏内管理'}`;
+      return;
+    }
+    if (state.currentView === 'media' && state.media.dir) {
+      $('#pageSubtitle').textContent = state.media.dir;
+      return;
+    }
+    $('#pageSubtitle').textContent = meta.subtitle;
+  }
+
+  function renderView() {
+    const container = $('#viewContainer');
+    if (!state.connection || !state.snapshot) {
+      return;
+    }
+    let html = '';
+    switch (state.currentView) {
+      case 'displays':
+        html = renderDisplaysView();
+        break;
+      case 'media':
+        html = renderMediaView();
+        break;
+      case 'connection':
+        html = renderConnectionView();
+        break;
+      case 'settings':
+        html = renderSettingsView();
+        break;
+      default:
+        html = renderDashboardView();
+        break;
+    }
+    container.innerHTML = html;
+    container.firstElementChild?.classList.add('page-enter');
+    bindImageFallbacks(container);
+    updateSubtitle();
+    updateChrome();
+    if (state.currentView === 'connection') {
+      bindConnectionForm();
+    }
+    if (state.currentView === 'media') {
+      bindMediaDropZone();
+    }
+    if (state.currentView === 'settings') {
+      bindSettingsControls();
+    }
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Dashboard view                                                          */
+  /* ----------------------------------------------------------------------- */
+
+  function renderDashboardView() {
+    const server = state.snapshot.server || {};
+    const displays = state.displays;
+    const withImage = displays.filter((display) => display.hasImage).length;
+    const frameCount = Number(server.frameCount) || displays.length;
+    const linkedGroups = Number(server.linkedGroups) || 0;
+    const percent = frameCount > 0 ? Math.round((withImage / frameCount) * 100) : 0;
+    const players = Array.isArray(server.players) ? server.players : [];
+    const recent = displays.slice(0, 5);
+    const previewHtml = recent.length > 0
+      ? recent.map((display) => miniDisplayHtml(display)).join('')
+      : `<div class="empty-state">
+           <div class="empty-state-icon">${icon('frame')}</div>
+           <strong>还没有画框</strong>
+           <p>在单机世界里放置自定义画框后，这里会实时出现画框卡片。</p>
+           <button class="btn btn-primary btn-sm" data-act="goto" data-view="displays">查看画框管理</button>
+         </div>`;
+    const activityHtml = state.activity.length > 0
+      ? state.activity.slice(0, 6).map((item) => `
+          <div class="activity-item">
+            <span class="activity-dot"></span>
+            <div><span>${escapeHtml(item.text)}</span><span class="activity-time">${escapeHtml(formatTime(item.time))}</span></div>
+          </div>`).join('')
+      : `<div class="detected-empty" style="padding:18px 14px">${icon('clock')}<span>操作记录会显示在这里</span></div>`;
+
+    return `
+      <div class="dashboard-page">
+        <div class="stat-grid">
+          <div class="stat-card">
+            <div class="stat-top">
+              <div class="stat-icon">${icon('frame')}</div>
+              <span class="badge badge-muted">${escapeHtml(server.platform || 'Minecraft')}</span>
+            </div>
+            <div class="stat-label">画框总数</div>
+            <div class="stat-value">${frameCount}</div>
+            <div class="stat-sub">${linkedGroups} 个联动分组</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-top">
+              <div class="stat-icon green">${icon('image')}</div>
+              <span class="badge badge-success">${percent}%</span>
+            </div>
+            <div class="stat-label">已设置画面</div>
+            <div class="stat-value">${withImage}<small>/ ${frameCount}</small></div>
+            <div class="stat-sub">${withImage === frameCount && frameCount > 0 ? '所有画框都在展示内容' : `${frameCount - withImage} 个空画框`}</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-top">
+              <div class="stat-icon brown">${icon('layers')}</div>
+              <span class="badge badge-muted">同步</span>
+            </div>
+            <div class="stat-label">联动分组</div>
+            <div class="stat-value">${linkedGroups}</div>
+            <div class="stat-sub">使用展示框连接器合并</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-top">
+              <div class="stat-icon blue">${icon('users')}</div>
+              <span class="badge badge-blue">在线</span>
+            </div>
+            <div class="stat-label">在线玩家</div>
+            <div class="stat-value">${Number(server.onlinePlayers) || 0}<small>/ ${Number(server.maxPlayers) || 1}</small></div>
+            <div class="stat-sub">${players.length > 0 ? escapeHtml(players.join('、')) : '单机本地世界'}</div>
+          </div>
+        </div>
+
+        <div class="dash-grid">
+          <div class="card-stack">
+            <section class="panel-card">
+              <div class="panel-head">
+                <div>
+                  <h3>${icon('sparkles')}快速操作</h3>
+                  <p>常用管理入口</p>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="quick-grid">
+                  <button class="quick-card" data-act="goto" data-view="displays">
+                    <span class="quick-icon">${icon('frame')}</span>
+                    <div><strong>管理画框</strong><span>修改画面与裁剪</span></div>
+                  </button>
+                  <button class="quick-card" data-act="goto" data-view="media">
+                    <span class="quick-icon">${icon('upload')}</span>
+                    <div><strong>导入本地媒体</strong><span>图片 / GIF / MP4</span></div>
+                  </button>
+                  <button class="quick-card" data-act="open-web-panel">
+                    <span class="quick-icon">${icon('monitor')}</span>
+                    <div><strong>浏览器面板</strong><span>在浏览器中打开</span></div>
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            <section class="panel-card">
+              <div class="panel-head">
+                <div>
+                  <h3>${icon('frame')}画框概览</h3>
+                  <p>显示前 ${recent.length} 个画框，点击即可编辑</p>
+                </div>
+                <button class="link-btn" data-act="goto" data-view="displays">查看全部 ${displays.length} 个</button>
+              </div>
+              <div class="panel-body">
+                ${recent.length > 0 ? `<div class="preview-stack">${previewHtml}</div>` : previewHtml}
+              </div>
+            </section>
+          </div>
+
+          <div class="card-stack">
+            <section class="panel-card">
+              <div class="panel-head">
+                <div>
+                  <h3>${icon('plug')}当前连接</h3>
+                  <p>${escapeHtml(server.name || '单机世界')}</p>
+                </div>
+                <span class="badge badge-success">本地直连</span>
+              </div>
+              <div class="panel-body">
+                <div class="kv-list">
+                  <div class="kv-row"><span class="kv-key">运行平台</span><span class="kv-value">${escapeHtml(server.platform || '—')}</span></div>
+                  <div class="kv-row"><span class="kv-key">版本</span><span class="kv-value amber">Picture Wall ${escapeHtml(server.version || '—')}</span></div>
+                  <div class="kv-row"><span class="kv-key">Minecraft</span><span class="kv-value">${escapeHtml(server.minecraftVersion || '—')}</span></div>
+                  <div class="kv-row"><span class="kv-key">管理地址</span><span class="kv-value mono">${escapeHtml(state.connection.baseUrl.replace(/^https?:\/\//, ''))}</span></div>
+                  <div class="kv-row"><span class="kv-key">运行时间</span><span class="kv-value">${escapeHtml(formatDuration(server.uptimeSeconds))}</span></div>
+                </div>
+              </div>
+            </section>
+
+            <section class="panel-card">
+              <div class="panel-head">
+                <div>
+                  <h3>${icon('clock')}最近操作</h3>
+                  <p>仅保存在本机</p>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="activity-list">${activityHtml}</div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function miniDisplayHtml(display) {
+    const src = safeImageSrc(display.source);
+    const thumb = src && !isVideoLikeSource(display.source)
+      ? `<img data-fallback src="${escapeHtml(src)}" alt="">`
+      : icon(display.hasImage ? 'film' : 'frame');
+    return `
+      <div class="mini-display" data-act="open-display" data-id="${escapeHtml(display.id)}">
+        <div class="mini-thumb">${thumb}</div>
+        <div class="mini-info">
+          <strong>${escapeHtml(display.hasImage ? sourceLabel(display.source) : '空画框')}</strong>
+          <span>${escapeHtml(worldLabel(display.world))} · ${display.x}, ${display.y}, ${display.z}${display.group ? ' · 联动画框组' : ''}</span>
+        </div>
+        ${icon('chevron')}
+      </div>`;
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Displays view                                                           */
+  /* ----------------------------------------------------------------------- */
+
+  function filteredDisplays() {
+    const query = state.displayQuery.trim().toLowerCase();
+    return state.displays.filter((display) => {
+      if (state.displayFilter === 'filled' && !display.hasImage) {
+        return false;
+      }
+      if (state.displayFilter === 'empty' && display.hasImage) {
+        return false;
+      }
+      if (state.displayFilter === 'group' && !display.group) {
+        return false;
+      }
+      if (!query) {
+        return true;
+      }
+      const haystack = [
+        display.source,
+        display.world,
+        `${display.x}, ${display.y}, ${display.z}`,
+        display.group,
+        kindLabel(display.kind)
+      ].join(' ').toLowerCase();
+      return haystack.includes(query);
+    });
+  }
+
+  function renderDisplaysView() {
+    const filters = [
+      { key: 'all', label: '全部' },
+      { key: 'filled', label: '有画面' },
+      { key: 'empty', label: '空画框' },
+      { key: 'group', label: '联动组' }
+    ];
+    return `
+      <div class="displays-page">
+        <div class="page-head">
+          <div>
+            <h2>世界中的画框</h2>
+            <p>支持在线修改来源、裁剪，以及清空画面或删除地图画框组</p>
+          </div>
+          <div class="head-actions">
+            <button class="btn btn-ghost btn-sm" data-act="refresh-state">${icon('refresh')}刷新</button>
+          </div>
+        </div>
+        <div class="toolbar">
+          <div class="search-box">
+            ${icon('search')}
+            <input id="displaySearch" type="text" placeholder="搜索来源、坐标、世界或联动组…" value="${escapeHtml(state.displayQuery)}" autocomplete="off">
+          </div>
+          <div class="segmented" id="displayFilters">
+            ${filters.map((item) => `<button class="${state.displayFilter === item.key ? 'active' : ''}" data-act="filter-displays" data-filter="${item.key}">${item.label}</button>`).join('')}
+          </div>
+          <span class="toolbar-count" id="displayCountLabel">${displayCountLabel()}</span>
+        </div>
+        <div class="display-grid" id="displayGrid">${displaysGridHtml()}</div>
+      </div>`;
+  }
+
+  function displayCountLabel() {
+    const list = filteredDisplays();
+    return `显示 ${list.length} / ${state.displays.length} 个`;
+  }
+
+  function displaysGridHtml() {
+    const list = filteredDisplays();
+    if (state.displays.length === 0) {
+      return `<div class="empty-state" style="grid-column:1/-1">
+        <div class="empty-state-icon">${icon('frame')}</div>
+        <strong>这个存档里还没有自定义画框</strong>
+        <p>回到游戏，在工作台合成自定义画框并贴在墙上。画框所在区块加载后，会自动出现在这里。</p>
+      </div>`;
+    }
+    if (list.length === 0) {
+      return `<div class="empty-state" style="grid-column:1/-1">
+        <div class="empty-state-icon">${icon('search')}</div>
+        <strong>没有匹配的画框</strong>
+        <p>试试更换搜索关键词或筛选条件。</p>
+        <button class="btn btn-ghost btn-sm" data-act="clear-display-filter">清除筛选</button>
+      </div>`;
+    }
+    return list.map((display) => displayCardHtml(display)).join('');
+  }
+
+  function layoutCells(display) {
+    const columns = Math.max(1, Math.min(8, Number(display.columns) || 1));
+    const rows = Math.max(1, Math.min(8, Number(display.rows) || 1));
+    const total = Math.min(64, columns * rows);
+    const filled = Math.min(total, Math.max(1, Number(display.frameCount) || 1));
+    let cells = '';
+    for (let index = 0; index < total; index += 1) {
+      cells += `<span class="layout-cell ${index < filled ? '' : 'placeholder'}"></span>`;
+    }
+    return { columns, rows, total, filled, html: cells };
+  }
+
+  function layoutPreviewHtml(display) {
+    const layout = layoutCells(display);
+    return `<div class="layout-preview" style="grid-template-columns:repeat(${layout.columns}, 1fr)">${layout.html}</div>`;
+  }
+
+  function displayCardHtml(display) {
+    const src = safeImageSrc(display.source);
+    const layout = layoutCells(display);
+    const crop = Array.isArray(display.crop) ? display.crop : [0, 0, 0, 0];
+    const hasCrop = crop.some((value) => Number(value) > 0);
+    const video = isVideoLikeSource(display.source);
+    const thumbContent = !display.hasImage
+      ? `<div class="thumb-empty-content">${icon('frame')}<span>空画框</span></div>`
+      : (src && !video
+        ? `<img data-fallback src="${escapeHtml(src)}" alt="">`
+        : `<div class="thumb-empty-content">${icon(video ? 'film' : 'image')}<span>${video ? '视频画面' : '等待预览'}</span></div>`);
+    return `
+      <article class="display-card" data-act="open-display" data-id="${escapeHtml(display.id)}">
+        <div class="display-thumb ${!display.hasImage ? 'empty' : ''}">
+          ${thumbContent}
+          <div class="thumb-badges">
+            <div class="thumb-badge-group">
+              ${display.hasImage
+                ? '<span class="thumb-badge green">已设置</span>'
+                : '<span class="thumb-badge">未设置</span>'}
+              ${display.group ? '<span class="thumb-badge amber">联动</span>' : ''}
+            </div>
+          </div>
+          <div class="thumb-layout" title="${layout.columns} × ${layout.rows} 布局" style="grid-template-columns:repeat(${layout.columns}, 1fr)">${layout.html}</div>
+        </div>
+        <div class="display-card-body">
+          <div class="display-title-row">
+            <span class="display-title">${escapeHtml(sourceLabel(display.source))}</span>
+            <span class="display-coords">${display.x}, ${display.y}, ${display.z}</span>
+          </div>
+          <div class="display-source">${escapeHtml(worldLabel(display.world))} · ${escapeHtml(kindLabel(display.kind))}</div>
+          <div class="display-meta-row">
+            <span class="meta-chip">${icon('grid')}${layout.columns} × ${layout.rows}</span>
+            ${display.group ? `<span class="meta-chip">${icon('layers')}联动组</span>` : ''}
+            ${hasCrop ? `<span class="meta-chip">${icon('crop')}已裁剪</span>` : ''}
+            ${display.frameCount > 1 ? `<span class="meta-chip">${icon('frame')}${display.frameCount} 个画框</span>` : ''}
+          </div>
+        </div>
+      </article>`;
+  }
+
+  function refreshDisplaysGrid() {
+    const grid = $('#displayGrid');
+    if (!grid) {
+      return;
+    }
+    grid.innerHTML = displaysGridHtml();
+    bindImageFallbacks(grid);
+    const label = $('#displayCountLabel');
+    if (label) {
+      label.textContent = displayCountLabel();
+    }
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Drawer / editor                                                         */
+  /* ----------------------------------------------------------------------- */
+
+  function findDisplay(id) {
+    return state.displays.find((display) => display.id === id) || null;
+  }
+
+  function openDrawer(display, options = {}) {
+    const existing = $('#drawerOverlay');
+    if (existing) {
+      existing.remove();
+    }
+    state.drawer = {
+      displayId: display.id,
+      display,
+      draft: {
+        source: options.source != null ? options.source : (display.source || ''),
+        crop: Array.isArray(display.crop) ? display.crop.map((value) => Number(value) || 0) : [0, 0, 0, 0]
+      },
+      saving: false
+    };
+    const overlay = pushOverlay(drawerHtml(display), 'drawer-overlay', 'drawerOverlay');
+    const img = $('#cropImage', overlay);
+    if (img) {
+      img.addEventListener('load', () => {
+        if (!state.drawer) {
+          return;
+        }
+        img.classList.remove('hidden');
+        const placeholder = $('#cropPlaceholder', overlay);
+        if (placeholder) {
+          placeholder.classList.add('hidden');
+        }
+      });
+      img.addEventListener('error', () => {
+        if (!state.drawer) {
+          return;
+        }
+        img.classList.add('hidden');
+        const placeholder = $('#cropPlaceholder', overlay);
+        if (placeholder) {
+          placeholder.classList.remove('hidden');
+          placeholder.innerHTML = `${icon('alert')}<span>无法加载预览，仍可保存该来源</span>`;
+        }
+      });
+    }
+    updateEditorPreview();
+  }
+
+  function drawerHtml(display) {
+    const crop = state.drawer.draft.crop;
+    const layout = layoutCells(display);
+    const canRemove = Boolean(state.snapshot?.server?.canRemoveDisplays);
+    const cropControls = [
+      { index: 0, label: '左侧' },
+      { index: 1, label: '顶部' },
+      { index: 2, label: '右侧' },
+      { index: 3, label: '底部' }
+    ].map((item) => `
+      <div class="crop-control">
+        <div class="crop-control-head"><span>${item.label}</span><output data-crop-output="${item.index}">${crop[item.index]}%</output></div>
+        <input type="range" min="0" max="99" step="1" value="${crop[item.index]}" data-crop="${item.index}">
+      </div>`).join('');
+    return `
+      <aside class="drawer" role="dialog" aria-label="编辑画框">
+        <div class="drawer-head">
+          <div>
+            <h2>编辑画框</h2>
+            <p>${escapeHtml(worldLabel(display.world))} · ${escapeHtml(kindLabel(display.kind))}${display.group ? ' · 联动画框组' : ''}</p>
+          </div>
+          <button class="icon-btn" data-act="close-overlay" title="关闭" aria-label="关闭">${icon('x')}</button>
+        </div>
+        <div class="drawer-body">
+          <div class="editor-info-grid">
+            <div class="info-tile"><span>坐标</span><strong>${display.x}, ${display.y}, ${display.z}</strong></div>
+            <div class="info-tile"><span>维度</span><strong>${escapeHtml(worldLabel(display.world))}</strong></div>
+            <div class="info-tile"><span>布局</span><strong>${layout.columns} × ${layout.rows} · ${display.frameCount || 1} 个画框</strong></div>
+            <div class="info-tile"><span>联动组</span><strong>${display.group ? '已联动' : '独立画框'}</strong></div>
+          </div>
+
+          <div class="editor-section">
+            <div class="editor-label"><span>画面预览与裁剪</span><span class="hint" id="drawerCropSummary"></span></div>
+            <div class="crop-stage" id="cropStage">
+              <div class="crop-placeholder" id="cropPlaceholder">${icon('image')}<span>尚未设置画面</span></div>
+              <img id="cropImage" class="hidden" alt="">
+              <div class="crop-shade top" id="cropShadeTop"></div>
+              <div class="crop-shade bottom" id="cropShadeBottom"></div>
+              <div class="crop-shade left" id="cropShadeLeft"></div>
+              <div class="crop-shade right" id="cropShadeRight"></div>
+              <div class="crop-border" id="cropBorder"></div>
+            </div>
+          </div>
+
+          <div class="editor-section">
+            <label class="editor-label" for="drawerSource"><span>图片来源</span><span class="hint">HTTP(S) 网址或 local: 文件名</span></label>
+            <div class="source-input-row">
+              <input id="drawerSource" type="text" maxlength="2048" value="${escapeHtml(state.drawer.draft.source)}" placeholder="https://example.com/wall.png 或 local:abc123" spellcheck="false" autocomplete="off">
+              <button class="btn btn-ghost btn-sm" data-act="drawer-choose-media">${icon('folder')}本地媒体</button>
+            </div>
+            <p class="form-error hidden" id="drawerSourceError"></p>
+          </div>
+
+          <div class="editor-section">
+            <div class="editor-label"><span>裁剪比例（百分比）</span><button class="link-btn" data-act="drawer-reset-crop">重置裁剪</button></div>
+            <div class="crop-controls">${cropControls}</div>
+            <p class="form-error hidden" id="drawerCropError"></p>
+          </div>
+
+          <div class="editor-section">
+            <div class="editor-label"><span>布局预览</span><span class="hint">未放置的方格以灰色显示</span></div>
+            <div class="layout-preview-wrap">
+              ${layoutPreviewHtml(display)}
+              <div class="layout-preview-caption">
+                <strong>${layout.columns} × ${layout.rows} 布局</strong>
+                实际放置 ${display.frameCount || 1} 个画框，共 ${layout.total} 格。
+                ${display.frameCount < layout.total ? '灰色方格为未放置区域。' : '所有格子均已放置。'}
+              </div>
+            </div>
+          </div>
+
+          <p class="form-error hidden" id="drawerSaveError"></p>
+        </div>
+        <div class="drawer-foot">
+          ${canRemove ? `<button class="btn btn-danger btn-sm" data-act="drawer-remove">${icon('trash')}删除画框组</button>` : ''}
+          <button class="btn btn-ghost btn-sm" data-act="drawer-clear">${icon('x')}清空画面</button>
+          <div class="spacer"></div>
+          <button class="btn btn-ghost btn-sm" data-act="close-overlay">取消</button>
+          <button class="btn btn-primary btn-sm" id="drawerSaveBtn" data-act="drawer-save">${icon('check')}保存</button>
+        </div>
+      </aside>`;
+  }
+
+  function updateCropOverlay() {
+    if (!state.drawer) {
+      return;
+    }
+    const draft = state.drawer.draft;
+    const crop = draft.crop;
+    const source = draft.source.trim();
+    const src = safeImageSrc(source);
+    const video = isVideoLikeSource(source);
+    const showCrop = Boolean(source) && !video && Boolean(src);
+    const border = $('#cropBorder');
+    const shades = ['#cropShadeTop', '#cropShadeBottom', '#cropShadeLeft', '#cropShadeRight'].map((id) => $(id));
+    if (border) {
+      border.style.display = showCrop ? 'block' : 'none';
+      if (showCrop) {
+        border.style.left = `${crop[0]}%`;
+        border.style.right = `${crop[2]}%`;
+        border.style.top = `${crop[1]}%`;
+        border.style.bottom = `${crop[3]}%`;
+      }
+    }
+    shades.forEach((shade, index) => {
+      if (!shade) {
+        return;
+      }
+      shade.style.display = showCrop && crop.some((value) => value > 0) ? 'block' : 'none';
+      if (!showCrop) {
+        return;
+      }
+      shade.style.top = '';
+      shade.style.bottom = '';
+      shade.style.left = '';
+      shade.style.right = '';
+      shade.style.width = '';
+      shade.style.height = '';
+      if (index === 0) {
+        shade.style.left = '0';
+        shade.style.right = '0';
+        shade.style.top = '0';
+        shade.style.height = `${crop[1]}%`;
+      } else if (index === 1) {
+        shade.style.left = '0';
+        shade.style.right = '0';
+        shade.style.bottom = '0';
+        shade.style.height = `${crop[3]}%`;
+      } else if (index === 2) {
+        shade.style.left = '0';
+        shade.style.top = `${crop[1]}%`;
+        shade.style.bottom = `${crop[3]}%`;
+        shade.style.width = `${crop[0]}%`;
+      } else {
+        shade.style.right = '0';
+        shade.style.top = `${crop[1]}%`;
+        shade.style.bottom = `${crop[3]}%`;
+        shade.style.width = `${crop[2]}%`;
+      }
+    });
+    const summary = $('#drawerCropSummary');
+    if (summary) {
+      summary.textContent = showCrop
+        ? `左 ${crop[0]}% · 上 ${crop[1]}% · 右 ${crop[2]}% · 下 ${crop[3]}%`
+        : '';
+    }
+  }
+
+  function updateEditorPreview() {
+    if (!state.drawer) {
+      return;
+    }
+    const img = $('#cropImage');
+    const placeholder = $('#cropPlaceholder');
+    if (!img || !placeholder) {
+      return;
+    }
+    const source = state.drawer.draft.source.trim();
+    const src = safeImageSrc(source);
+    const video = isVideoLikeSource(source);
+    if (!source) {
+      img.classList.add('hidden');
+      img.removeAttribute('src');
+      img.dataset.loadedSrc = '';
+      placeholder.classList.remove('hidden');
+      placeholder.innerHTML = `${icon('image')}<span>尚未设置画面</span>`;
+    } else if (video) {
+      img.classList.add('hidden');
+      img.removeAttribute('src');
+      img.dataset.loadedSrc = '';
+      placeholder.classList.remove('hidden');
+      placeholder.innerHTML = `${icon('film')}<span>视频画面（GIF / MP4 将在游戏内播放）</span>`;
+    } else if (!src) {
+      img.classList.add('hidden');
+      img.removeAttribute('src');
+      img.dataset.loadedSrc = '';
+      placeholder.classList.remove('hidden');
+      placeholder.innerHTML = `${icon('alert')}<span>来源格式无效，无法预览</span>`;
+    } else {
+      placeholder.classList.add('hidden');
+      if (img.dataset.loadedSrc !== src) {
+        img.dataset.loadedSrc = src;
+        img.src = src;
+      }
+    }
+    updateCropOverlay();
+    updateDrawerValidation();
+  }
+
+  function syncCropUi() {
+    if (!state.drawer) {
+      return;
+    }
+    const crop = state.drawer.draft.crop;
+    $$('[data-crop]').forEach((input) => {
+      const index = Number(input.dataset.crop);
+      if (Number.isInteger(index) && crop[index] != null) {
+        input.value = String(crop[index]);
+      }
+    });
+    $$('[data-crop-output]').forEach((output) => {
+      const index = Number(output.dataset.cropOutput);
+      if (Number.isInteger(index) && crop[index] != null) {
+        output.textContent = `${crop[index]}%`;
+      }
+    });
+    updateCropOverlay();
+    updateDrawerValidation();
+  }
+
+  function updateDrawerValidation() {
+    if (!state.drawer) {
+      return;
+    }
+    const sourceError = validateSourceInput(state.drawer.draft.source);
+    const cropError = validateCrop(state.drawer.draft.crop);
+    const sourceErrorEl = $('#drawerSourceError');
+    const cropErrorEl = $('#drawerCropError');
+    const saveBtn = $('#drawerSaveBtn');
+    if (sourceErrorEl) {
+      sourceErrorEl.textContent = sourceError || '';
+      sourceErrorEl.classList.toggle('hidden', !sourceError);
+    }
+    if (cropErrorEl) {
+      cropErrorEl.textContent = cropError || '';
+      cropErrorEl.classList.toggle('hidden', !cropError);
+    }
+    if (saveBtn) {
+      saveBtn.disabled = Boolean(sourceError || cropError || state.drawer.saving);
+    }
+  }
+
+  function handleCropInput(index, rawValue) {
+    if (!state.drawer) {
+      return;
+    }
+    const crop = state.drawer.draft.crop;
+    let value = Math.max(0, Math.min(99, Number.parseInt(rawValue, 10) || 0));
+    if (index === 0) {
+      value = Math.min(value, 99 - crop[2]);
+    } else if (index === 1) {
+      value = Math.min(value, 99 - crop[3]);
+    } else if (index === 2) {
+      value = Math.min(value, 99 - crop[0]);
+    } else if (index === 3) {
+      value = Math.min(value, 99 - crop[1]);
+    }
+    crop[index] = value;
+    syncCropUi();
+  }
+
+  async function saveDrawer() {
+    if (!state.drawer || state.drawer.saving) {
+      return;
+    }
+    const display = findDisplay(state.drawer.displayId) || state.drawer.display;
+    const draft = state.drawer.draft;
+    const sourceError = validateSourceInput(draft.source);
+    const cropError = validateCrop(draft.crop);
+    if (sourceError || cropError) {
+      updateDrawerValidation();
+      return;
+    }
+    const saveErrorEl = $('#drawerSaveError');
+    if (saveErrorEl) {
+      saveErrorEl.classList.add('hidden');
+    }
+    state.drawer.saving = true;
+    updateDrawerValidation();
+    const saveBtn = $('#drawerSaveBtn');
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.innerHTML = '<span class="spinner"></span>保存中';
+    }
+    const clearing = !draft.source.trim();
+    const crop = clearing ? [0, 0, 0, 0] : draft.crop;
+    const response = await api('POST', '/api/display/update', {
+      id: display.id,
+      source: draft.source.trim(),
+      left: crop[0],
+      top: crop[1],
+      right: crop[2],
+      bottom: crop[3]
+    });
+    if (!state.drawer) {
+      return;
+    }
+    state.drawer.saving = false;
+    if (response.ok && response.data && response.data.ok) {
+      const message = response.data.message || (clearing ? '已清空画面' : '画面已保存');
+      closeOverlayElement($('#drawerOverlay'));
+      state.drawer = null;
+      toast(message, 'success');
+      logActivity(`${clearing ? '清空' : '更新'}画框 ${display.x}, ${display.y}, ${display.z}${clearing ? '' : ' 的画面'}`);
+      await refreshState({ silent: true });
+    } else {
+      const message = response.error || (response.data && response.data.message) || '保存失败';
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.innerHTML = `${icon('check')}保存`;
+      }
+      if (saveErrorEl) {
+        saveErrorEl.textContent = message;
+        saveErrorEl.classList.remove('hidden');
+      }
+      updateDrawerValidation();
+      toast(message, 'error');
+    }
+  }
+
+  function clearDisplay() {
+    if (!state.drawer) {
+      return;
+    }
+    const display = findDisplay(state.drawer.displayId) || state.drawer.display;
+    showConfirm({
+      title: '清空画面？',
+      message: `将移除 ${worldLabel(display.world)} (${display.x}, ${display.y}, ${display.z}) 的画框画面${display.group ? '，并同步到整个联动组' : ''}。画框方块会保留。`,
+      confirmText: '清空画面',
+      danger: true,
+      onConfirm: async () => {
+        const response = await api('POST', '/api/display/update', {
+          id: display.id,
+          source: '',
+          left: 0,
+          top: 0,
+          right: 0,
+          bottom: 0
+        });
+        if (response.ok && response.data && response.data.ok) {
+          closeOverlayElement($('#drawerOverlay'));
+          state.drawer = null;
+          toast(response.data.message || '画面已清空', 'success');
+          logActivity(`清空画框 ${display.x}, ${display.y}, ${display.z} 的画面`);
+          await refreshState({ silent: true });
+        } else {
+          toast(response.error || response.data?.message || '清空失败', 'error');
+        }
+      }
+    });
+  }
+
+  function removeDisplay() {
+    if (!state.drawer) {
+      return;
+    }
+    const display = findDisplay(state.drawer.displayId) || state.drawer.display;
+    showConfirm({
+      title: '删除画框组？',
+      message: `将删除 ${worldLabel(display.world)} (${display.x}, ${display.y}, ${display.z}) 对应的画框组，此操作不可撤销。`,
+      confirmText: '删除画框组',
+      danger: true,
+      onConfirm: async () => {
+        const response = await api('POST', '/api/display/remove', { id: display.id });
+        if (response.ok && response.data && response.data.ok) {
+          closeOverlayElement($('#drawerOverlay'));
+          state.drawer = null;
+          toast(response.data.message || '画框组已删除', 'success');
+          logActivity(`删除画框组 ${display.x}, ${display.y}, ${display.z}`);
+          await refreshState({ silent: true });
+        } else {
+          toast(response.error || response.data?.message || '删除失败', 'error');
+        }
+      }
+    });
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Media library                                                           */
+  /* ----------------------------------------------------------------------- */
+
+  async function loadMedia(options = {}) {
+    const { silent = false } = options;
+    const gameDir = state.connection && state.connection.gameDir;
+    if (!gameDir) {
+      state.media = { entries: [], dir: null, query: state.media.query, loaded: true, loading: false };
+      updateChrome();
+      if (state.currentView === 'media') {
+        renderView();
+      }
+      return;
+    }
+    state.media.loading = true;
+    if (state.currentView === 'media' && !silent) {
+      renderView();
+    }
+    try {
+      const result = await window.pw.listMedia(gameDir);
+      if (result && result.ok) {
+        state.media.entries = result.entries || [];
+        state.media.dir = result.mediaDir || null;
+        state.media.loaded = true;
+      } else if (!silent) {
+        toast((result && result.error) || '读取媒体库失败', 'error');
+      }
+    } catch (error) {
+      if (!silent) {
+        toast(error.message || '读取媒体库失败', 'error');
+      }
+    } finally {
+      state.media.loading = false;
+      updateChrome();
+      if (state.currentView === 'media') {
+        renderView();
+      }
+    }
+  }
+
+  async function chooseGameDirForMedia() {
+    const picked = await window.pw.chooseGameDir();
+    if (picked.canceled) {
+      return;
+    }
+    if (state.connection) {
+      state.connection.gameDir = picked.gameDir;
+      state.connection.mediaDir = null;
+      await window.pw.setMediaRoot(picked.gameDir);
+      await window.pw.saveSettings({ gameDir: picked.gameDir });
+      state.settings = await window.pw.loadSettings();
+      toast('已关联游戏目录', 'success');
+      await loadMedia();
+    }
+  }
+
+  async function importMediaDialog() {
+    if (!state.connection?.gameDir) {
+      toast('请先关联游戏目录', 'error');
+      await chooseGameDirForMedia();
+      return;
+    }
+    const result = await window.pw.importMedia(state.connection.gameDir);
+    await handleImportResult(result);
+  }
+
+  async function importMediaPaths(paths) {
+    if (!state.connection?.gameDir) {
+      toast('请先关联游戏目录', 'error');
+      return;
+    }
+    const result = await window.pw.importPaths(state.connection.gameDir, paths);
+    await handleImportResult(result);
+  }
+
+  async function handleImportResult(result) {
+    if (!result || !result.ok) {
+      toast((result && result.error) || '导入失败', 'error');
+      return;
+    }
+    if (result.canceled) {
+      return;
+    }
+    const imported = Array.isArray(result.imported) ? result.imported : [];
+    const skipped = Array.isArray(result.skipped) ? result.skipped : [];
+    if (imported.length > 0) {
+      toast(`已导入 ${imported.length} 个媒体文件${skipped.length ? `，跳过 ${skipped.length} 个` : ''}`, 'success');
+      logActivity(`导入 ${imported.length} 个本地媒体文件`);
+    } else if (skipped.length > 0) {
+      toast(`未导入文件：${skipped.slice(0, 2).join('；')}`, 'error');
+    }
+    await loadMedia();
+  }
+
+  function filteredMedia() {
+    const query = state.media.query.trim().toLowerCase();
+    if (!query) {
+      return state.media.entries;
+    }
+    return state.media.entries.filter((entry) => entry.name.toLowerCase().includes(query));
+  }
+
+  function mediaCardHtml(entry) {
+    const usedCount = state.displays.filter((display) => display.source === entry.source).length;
+    const kindBadge = entry.kind === 'gif' ? 'GIF' : entry.kind === 'video' ? 'MP4' : '图片';
+    const preview = entry.kind === 'video'
+      ? `<div class="video-placeholder">${icon('film')}<span>视频文件</span></div>`
+      : `<img data-fallback src="${escapeHtml(entry.preview || '')}" alt="">`;
+    return `
+      <article class="media-card">
+        <div class="media-preview">
+          ${preview}
+          <span class="media-type-badge">${kindBadge}</span>
+        </div>
+        <div class="media-body">
+          <div class="media-name" title="${escapeHtml(entry.name)}">${escapeHtml(entry.name)}</div>
+          <div class="media-sub">${formatBytes(entry.size)}${usedCount > 0 ? ` · ${usedCount} 个画框使用` : ''}</div>
+          <div class="media-actions">
+            <button class="btn btn-soft btn-xs" data-act="media-use" data-source="${escapeHtml(entry.source)}">${icon('frame')}应用</button>
+            <button class="btn btn-ghost btn-xs btn-icon-only" data-act="media-copy" data-source="${escapeHtml(entry.source)}" title="复制 local: 引用">${icon('copy')}</button>
+            <button class="btn btn-danger btn-xs btn-icon-only" data-act="media-delete" data-name="${escapeHtml(entry.name)}" title="删除文件">${icon('trash')}</button>
+          </div>
+        </div>
+      </article>`;
+  }
+
+  function renderMediaView() {
+    if (!state.connection?.gameDir) {
+      return `
+        <div class="media-page">
+          <div class="empty-state">
+            <div class="empty-state-icon">${icon('folder')}</div>
+            <strong>尚未关联游戏目录</strong>
+            <p>桌面客户端需要知道 Minecraft 游戏目录，才能读取与导入 <span class="mono">config/picturewall</span> 中的本地媒体。自动发现单机世界时会自动关联；也可以手动选择目录。</p>
+            <button class="btn btn-primary" data-act="choose-game-dir-media">${icon('folder')}选择游戏目录</button>
+          </div>
+        </div>`;
+    }
+    const mediaDir = state.media.dir || `${state.connection.gameDir}\\config\\picturewall`;
+    const list = filteredMedia();
+    let gridHtml;
+    if (state.media.loading && !state.media.loaded) {
+      gridHtml = `<div class="loading-block"><span class="spinner"></span>正在读取本地媒体…</div>`;
+    } else if (state.media.entries.length === 0) {
+      gridHtml = `<div class="empty-state" style="grid-column:1/-1">
+        <div class="empty-state-icon">${icon('media')}</div>
+        <strong>媒体库还是空的</strong>
+        <p>把图片、GIF 或 MP4 拖进上方区域，客户端会按 Picture Wall 规则计算 SHA-256 文件名并复制到 <span class="mono">config/picturewall</span>，随后即可应用到画框。</p>
+        <button class="btn btn-primary btn-sm" data-act="media-import">${icon('upload')}导入媒体文件</button>
+      </div>`;
+    } else if (list.length === 0) {
+      gridHtml = `<div class="empty-state" style="grid-column:1/-1">
+        <div class="empty-state-icon">${icon('search')}</div>
+        <strong>没有匹配的媒体</strong>
+        <p>试试更换搜索关键词。</p>
+      </div>`;
+    } else {
+      gridHtml = list.map(mediaCardHtml).join('');
+    }
+    return `
+      <div class="media-page">
+        <div class="page-head">
+          <div>
+            <h2>本地媒体库</h2>
+            <p>按内容哈希命名并存入游戏目录的 config/picturewall</p>
+          </div>
+          <div class="head-actions">
+            <button class="btn btn-ghost btn-sm" data-act="media-refresh">${icon('refresh')}刷新</button>
+            <button class="btn btn-ghost btn-sm" data-act="media-reveal">${icon('folder')}打开文件夹</button>
+          </div>
+        </div>
+
+        <div class="drop-zone" id="mediaDropZone">
+          <div class="drop-icon">${icon('upload')}</div>
+          <div class="drop-text">
+            <strong>拖入图片、GIF 或 MP4 到这里</strong>
+            <span>自动按内容哈希命名并写入 config/picturewall，单文件最大 50 MiB</span>
+          </div>
+          <div class="drop-actions">
+            <button class="btn btn-primary btn-sm" data-act="media-import">${icon('plus')}导入文件</button>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="search-box">
+            ${icon('search')}
+            <input id="mediaSearch" type="text" placeholder="搜索文件名…" value="${escapeHtml(state.media.query)}" autocomplete="off">
+          </div>
+          <span class="toolbar-count" id="mediaCountLabel">共 ${state.media.entries.length} 个媒体文件${state.media.query.trim() ? ` · 匹配 ${list.length} 个` : ''}</span>
+        </div>
+
+        <div class="media-grid" id="mediaGrid">${gridHtml}</div>
+      </div>`;
+  }
+
+  function refreshMediaGrid() {
+    const grid = $('#mediaGrid');
+    if (!grid) {
+      return;
+    }
+    const list = filteredMedia();
+    if (state.media.entries.length === 0) {
+      renderView();
+      return;
+    }
+    grid.innerHTML = list.length > 0
+      ? list.map(mediaCardHtml).join('')
+      : `<div class="empty-state" style="grid-column:1/-1">
+           <div class="empty-state-icon">${icon('search')}</div>
+           <strong>没有匹配的媒体</strong>
+           <p>试试更换搜索关键词。</p>
+         </div>`;
+    bindImageFallbacks(grid);
+    const label = $('#mediaCountLabel');
+    if (label) {
+      label.textContent = `共 ${state.media.entries.length} 个媒体文件${state.media.query.trim() ? ` · 匹配 ${list.length} 个` : ''}`;
+    }
+  }
+
+  function bindMediaDropZone() {
+    const zone = $('#mediaDropZone');
+    if (!zone) {
+      return;
+    }
+    const prevent = (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    zone.addEventListener('dragenter', (event) => {
+      prevent(event);
+      zone.classList.add('dragging');
+    });
+    zone.addEventListener('dragover', (event) => {
+      prevent(event);
+      zone.classList.add('dragging');
+    });
+    zone.addEventListener('dragleave', (event) => {
+      prevent(event);
+      if (!zone.contains(event.relatedTarget)) {
+        zone.classList.remove('dragging');
+      }
+    });
+    zone.addEventListener('drop', async (event) => {
+      prevent(event);
+      zone.classList.remove('dragging');
+      const files = Array.from(event.dataTransfer?.files || []);
+      const paths = files.map((file) => {
+        try {
+          return window.pw.getPathForFile(file);
+        } catch {
+          return '';
+        }
+      }).filter(Boolean);
+      if (paths.length === 0) {
+        toast('没有读取到有效的文件路径', 'error');
+        return;
+      }
+      await importMediaPaths(paths);
+    });
+  }
+
+  function openMediaPickerForDrawer() {
+    if (!state.connection?.gameDir) {
+      toast('当前连接未关联游戏目录', 'error');
+      return;
+    }
+    if (!state.media.loaded) {
+      loadMedia({ silent: true }).then(() => openMediaPickerModal());
+      return;
+    }
+    openMediaPickerModal();
+  }
+
+  function openMediaPickerModal() {
+    const entries = state.media.entries || [];
+    const html = `
+      <div class="modal" role="dialog" aria-label="选择本地媒体">
+        <div class="modal-head">
+          <div>
+            <h2>选择本地媒体</h2>
+            <p>从 config/picturewall 中选择一个已导入的文件作为画框来源</p>
+          </div>
+          <button class="icon-btn" data-act="close-overlay" title="关闭">${icon('x')}</button>
+        </div>
+        <div class="modal-body">
+          ${entries.length === 0
+            ? `<div class="empty-state"><div class="empty-state-icon">${icon('media')}</div><strong>媒体库为空</strong><p>先在媒体库页面导入图片、GIF 或 MP4 文件。</p></div>`
+            : `<div class="media-grid">${entries.map((entry) => {
+                const preview = entry.kind === 'video'
+                  ? `<div class="video-placeholder">${icon('film')}<span>视频文件</span></div>`
+                  : `<img data-fallback src="${escapeHtml(entry.preview || '')}" alt="">`;
+                return `<button class="media-card" style="text-align:left" data-act="media-pick" data-source="${escapeHtml(entry.source)}">
+                  <div class="media-preview">${preview}<span class="media-type-badge">${entry.kind === 'gif' ? 'GIF' : entry.kind === 'video' ? 'MP4' : '图片'}</span></div>
+                  <div class="media-body"><div class="media-name">${escapeHtml(entry.name)}</div><div class="media-sub">${formatBytes(entry.size)}</div></div>
+                </button>`;
+              }).join('')}</div>`}
+        </div>
+      </div>`;
+    const overlay = pushOverlay(html, 'center nested');
+    bindImageFallbacks(overlay);
+  }
+
+  function openDisplayPickerForSource(source) {
+    const displays = state.displays;
+    const html = `
+      <div class="modal" role="dialog" aria-label="选择画框">
+        <div class="modal-head">
+          <div>
+            <h2>应用到画框</h2>
+            <p>选择要使用 <span class="mono">${escapeHtml(sourceLabel(source))}</span> 的画框</p>
+          </div>
+          <button class="icon-btn" data-act="close-overlay" title="关闭">${icon('x')}</button>
+        </div>
+        <div class="modal-body">
+          ${displays.length === 0
+            ? `<div class="empty-state"><div class="empty-state-icon">${icon('frame')}</div><strong>没有可用画框</strong><p>先在单机世界中放置画框。</p></div>`
+            : `<div class="preview-stack">${displays.map((display) => `
+                <button class="mini-display" style="text-align:left" data-act="display-pick" data-id="${escapeHtml(display.id)}" data-source="${escapeHtml(source)}">
+                  <div class="mini-thumb">${icon('frame')}</div>
+                  <div class="mini-info">
+                    <strong>${escapeHtml(worldLabel(display.world))} · ${display.x}, ${display.y}, ${display.z}</strong>
+                    <span>${escapeHtml(sourceLabel(display.source))}${display.group ? ' · 联动画框组' : ''}</span>
+                  </div>
+                  ${icon('chevron')}
+                </button>`).join('')}</div>`}
+        </div>
+      </div>`;
+    pushOverlay(html, 'center nested');
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Connection view                                                         */
+  /* ----------------------------------------------------------------------- */
+
+  function renderConnectionView() {
+    const server = state.snapshot.server || {};
+    const conn = state.connection;
+    const online = !state.connectionLost;
+    const gameDir = conn.gameDir || '';
+    const mediaDir = state.media.dir || (gameDir ? `${gameDir}\\config\\picturewall` : '未关联');
+    const candidatesHtml = state.candidates.length > 0
+      ? state.candidates.map((candidate) => `
+          <div class="detected-card ${candidate.online ? 'online' : ''}">
+            <div class="detected-icon">${icon(candidate.online ? 'gamepad' : 'monitor')}</div>
+            <div class="detected-main">
+              <div class="detected-name"><span>${escapeHtml(candidate.name || 'Picture Wall')}</span>${candidate.online ? '<span class="badge badge-success">运行中</span>' : '<span class="badge badge-muted">未运行</span>'}</div>
+              <div class="detected-meta">${escapeHtml([candidate.platform, candidate.minecraftVersion, candidate.world, candidate.baseUrl.replace(/^https?:\/\//, '')].filter(Boolean).join(' · '))}</div>
+            </div>
+            <button class="btn ${candidate.online ? 'btn-soft' : 'btn-ghost'} btn-sm" data-act="landing-connect" data-id="${escapeHtml(candidate.id)}">${candidate.online ? '连接' : '重试'}</button>
+          </div>`).join('')
+      : `<div class="detected-empty">${icon('wifi-off')}<strong>未检测到本地游戏</strong><span>进入单机存档后点击刷新</span></div>`;
+
+    return `
+      <div class="connection-page">
+        <div class="connection-hero ${online ? '' : 'offline'}">
+          <div class="connection-hero-icon">${icon(online ? 'wifi' : 'wifi-off')}</div>
+          <div>
+            <strong>${online ? `已连接到 ${escapeHtml(server.name || conn.world || '单机世界')}` : '与游戏的连接已断开'}</strong>
+            <span>${online ? `${escapeHtml(server.platform || conn.platform || 'Minecraft')} · ${escapeHtml(conn.baseUrl)}` : '重新进入单机存档后会自动重连'}</span>
+          </div>
+        </div>
+
+        <div class="page-grid">
+          <div class="card-stack">
+            <section class="panel-card">
+              <div class="panel-head">
+                <div><h3>${icon('plug')}本地桥接信息</h3><p>由单机世界中的 Picture Wall 模组提供</p></div>
+                <span class="badge ${online ? 'badge-success' : 'badge-danger'}">${online ? '已连接' : '已断开'}</span>
+              </div>
+              <div class="panel-body">
+                <div class="kv-list">
+                  <div class="kv-row"><span class="kv-key">世界名称</span><span class="kv-value">${escapeHtml(server.name || '—')}</span></div>
+                  <div class="kv-row"><span class="kv-key">平台 / 版本</span><span class="kv-value">${escapeHtml(server.platform || '—')} · ${escapeHtml(server.version || '—')}</span></div>
+                  <div class="kv-row"><span class="kv-key">Minecraft</span><span class="kv-value">${escapeHtml(server.minecraftVersion || '—')}</span></div>
+                  <div class="kv-row"><span class="kv-key">管理地址</span><span class="kv-value mono">${escapeHtml(conn.baseUrl)}</span></div>
+                  <div class="kv-row"><span class="kv-key">游戏目录</span><span class="kv-value mono">${escapeHtml(gameDir || '未关联')}</span></div>
+                  <div class="kv-row"><span class="kv-key">媒体目录</span><span class="kv-value mono">${escapeHtml(mediaDir)}</span></div>
+                  <div class="kv-row"><span class="kv-key">配置文件</span><span class="kv-value mono">${escapeHtml(server.configPath || conn.configPath || '—')}</span></div>
+                  <div class="kv-row"><span class="kv-key">运行时间</span><span class="kv-value">${escapeHtml(formatDuration(server.uptimeSeconds))}</span></div>
+                </div>
+                <div class="manual-actions" style="margin-top:16px">
+                  <button class="btn btn-primary btn-sm" data-act="open-web-panel">${icon('external')}在浏览器打开网页面板</button>
+                  <button class="btn btn-ghost btn-sm" data-act="refresh-state">${icon('refresh')}刷新状态</button>
+                  <button class="btn btn-ghost btn-sm" data-act="choose-game-dir-connection">${icon('folder')}更改游戏目录</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="panel-card">
+              <div class="panel-head">
+                <div><h3>${icon('refresh')}检测到的本地游戏</h3><p>自动发现写入桥接文件或配置的单机实例</p></div>
+                <button class="icon-btn" data-act="discover-refresh" title="重新检测">${icon('refresh')}</button>
+              </div>
+              <div class="panel-body">
+                <div class="detected-list">${candidatesHtml}</div>
+              </div>
+            </section>
+          </div>
+
+          <div class="card-stack">
+            <section class="panel-card">
+              <div class="panel-head">
+                <div><h3>${icon('plug')}手动连接</h3><p>输入另一台本机 / 局域网面板地址</p></div>
+              </div>
+              <div class="panel-body">
+                <form class="form-grid" id="reconnectForm" novalidate>
+                  <div class="field-row">
+                    <label class="field"><span>服务器地址</span><input id="connHost" type="text" value="${escapeHtml(conn.host || '127.0.0.1')}" autocomplete="off" spellcheck="false"></label>
+                    <label class="field field-port"><span>端口</span><input id="connPort" type="text" value="${escapeHtml(String(conn.port || 8765))}" inputmode="numeric" autocomplete="off"></label>
+                  </div>
+                  <label class="field"><span>访问令牌</span><input id="connToken" type="password" value="${escapeHtml(conn.token || '')}" autocomplete="off" spellcheck="false"></label>
+                  <p class="form-error hidden" id="reconnectError"></p>
+                  <button type="submit" class="btn btn-primary">${icon('plug')}重新连接</button>
+                </form>
+              </div>
+            </section>
+
+            <section class="panel-card">
+              <div class="panel-head">
+                <div><h3>${icon('info')}连接提示</h3><p>为什么没有自动检测到？</p></div>
+              </div>
+              <div class="panel-body">
+                <div class="help-list">
+                  <div class="help-step"><span class="help-num">1</span><div><strong>先进入单机存档</strong><span>模组只会在单人世界运行时写入桥接文件；停留在标题界面不会启动面板。</span></div></div>
+                  <div class="help-step"><span class="help-num">2</span><div><strong>使用 1.8.0 模组</strong><span>客户端应用通过 <span class="mono">%APPDATA%/PictureWall/bridge.json</span> 发现游戏，由模组首次启动时生成。</span></div></div>
+                  <div class="help-step"><span class="help-num">3</span><div><strong>端口被占用或已禁用</strong><span>检查 <span class="mono">config/picturewall-web.properties</span> 中的 <span class="mono">enabled</span> 与 <span class="mono">port</span>，修改后重新进入存档。</span></div></div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function bindConnectionForm() {
+    const form = $('#reconnectForm');
+    if (!form) {
+      return;
+    }
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const errorEl = $('#reconnectError');
+      errorEl.classList.add('hidden');
+      try {
+        const candidate = candidateFromManualFields(
+          $('#connHost').value,
+          $('#connPort').value,
+          $('#connToken').value,
+          state.connection?.gameDir || null
+        );
+        closeAllOverlays();
+        stopAutoRefresh();
+        await connectCandidate(candidate, { auto: false });
+      } catch (error) {
+        errorEl.textContent = error.message;
+        errorEl.classList.remove('hidden');
+      }
+    });
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Settings view                                                           */
+  /* ----------------------------------------------------------------------- */
+
+  function renderSettingsView() {
+    const settings = state.settings || {};
+    const refreshSeconds = Number(settings.autoRefreshSeconds);
+    const options = [
+      { value: '3', label: '每 3 秒' },
+      { value: '5', label: '每 5 秒' },
+      { value: '10', label: '每 10 秒' },
+      { value: '30', label: '每 30 秒' },
+      { value: '0', label: '关闭自动刷新' }
+    ].map((item) => `<option value="${item.value}" ${String(refreshSeconds) === item.value ? 'selected' : ''}>${item.label}</option>`).join('');
+    const info = state.info || {};
+    const gameDir = state.connection?.gameDir || settings.gameDir || '';
+    return `
+      <div class="settings-page">
+        <div class="page-grid">
+          <div class="card-stack">
+            <section class="panel-card">
+              <div class="panel-head">
+                <div><h3>${icon('refresh')}刷新与连接</h3><p>控制自动刷新和启动时的连接行为</p></div>
+              </div>
+              <div class="panel-body">
+                <div class="form-grid">
+                  <label class="field">
+                    <span>自动刷新间隔</span>
+                    <select id="settingRefresh">${options}</select>
+                  </label>
+                  <div class="toggle-row">
+                    <div class="toggle-text">
+                      <strong>自动连接最近使用的单机存档</strong>
+                      <span>检测到正在运行的世界时自动进入管理界面</span>
+                    </div>
+                    <button class="switch ${settings.autoConnect !== false ? 'on' : ''}" data-act="toggle-auto-connect" role="switch" aria-checked="${settings.autoConnect !== false}" aria-label="自动连接"></button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="panel-card">
+              <div class="panel-head">
+                <div><h3>${icon('folder')}本地路径</h3><p>桌面客户端与模组共享的目录</p></div>
+              </div>
+              <div class="panel-body">
+                <div class="kv-list">
+                  <div class="kv-row"><span class="kv-key">游戏目录</span><span class="kv-value mono">${escapeHtml(gameDir || '未关联')}</span></div>
+                  <div class="kv-row"><span class="kv-key">本地媒体目录</span><span class="kv-value mono">${escapeHtml(gameDir ? `${gameDir}\\config\\picturewall` : '—')}</span></div>
+                  <div class="kv-row"><span class="kv-key">桥接文件</span><span class="kv-value mono">${escapeHtml(info.bridgeFile || '—')}</span></div>
+                  <div class="kv-row"><span class="kv-key">客户端设置</span><span class="kv-value mono">${escapeHtml(info.settingsFile || '—')}</span></div>
+                </div>
+                <div class="manual-actions" style="margin-top:16px">
+                  <button class="btn btn-ghost btn-sm" data-act="choose-game-dir-connection">${icon('folder')}更改游戏目录</button>
+                  <button class="btn btn-ghost btn-sm" data-act="copy-text" data-text="${escapeHtml(info.bridgeFile || '')}">${icon('copy')}复制桥接文件路径</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="panel-card">
+              <div class="panel-head">
+                <div><h3>${icon('alert')}连接记录</h3><p>保存在本机的最近连接和游戏目录</p></div>
+              </div>
+              <div class="panel-body">
+                <p style="margin:0 0 14px;font-size:12.5px;color:var(--muted);line-height:1.7">清除后下次启动不会自动重连最近存档，已保存的常用连接和游戏目录也会被移除，不影响模组与本地媒体文件。</p>
+                <button class="btn btn-danger btn-sm" data-act="reset-connections">${icon('trash')}清除本机连接记录</button>
+              </div>
+            </section>
+          </div>
+
+          <div class="card-stack">
+            <section class="panel-card">
+              <div class="panel-head">
+                <div><h3>${icon('info')}关于桌面客户端</h3><p>Picture Wall Desktop</p></div>
+                <span class="badge badge-amber">v${escapeHtml(info.version || '1.8.0')}</span>
+              </div>
+              <div class="panel-body">
+                <div class="kv-list">
+                  <div class="kv-row"><span class="kv-key">客户端版本</span><span class="kv-value amber">${escapeHtml(info.version || '1.8.0')}</span></div>
+                  <div class="kv-row"><span class="kv-key">Electron</span><span class="kv-value">${escapeHtml(info.electron || '—')}</span></div>
+                  <div class="kv-row"><span class="kv-key">Chromium</span><span class="kv-value">${escapeHtml(info.chrome || '—')}</span></div>
+                  <div class="kv-row"><span class="kv-key">系统</span><span class="kv-value">${escapeHtml(`${info.platform || ''} ${info.arch || ''}`.trim())}</span></div>
+                  <div class="kv-row"><span class="kv-key">兼容模组</span><span class="kv-value">Fabric / Forge / NeoForge</span></div>
+                  <div class="kv-row"><span class="kv-key">Minecraft</span><span class="kv-value">1.21.1</span></div>
+                </div>
+              </div>
+            </section>
+
+            <section class="panel-card">
+              <div class="panel-head">
+                <div><h3>${icon('sparkles')}使用提示</h3><p>和 Linker 一样的本地连接思路</p></div>
+              </div>
+              <div class="panel-body">
+                <div class="help-list">
+                  <div class="help-step"><span class="help-num">1</span><div><strong>关闭游戏后</strong><span>单机存档退出时桥接文件会被移除，客户端会自动回到连接页并等待下一次进入存档。</span></div></div>
+                  <div class="help-step"><span class="help-num">2</span><div><strong>远程网址</strong><span>网址图片需要每位玩家在游戏内画框界面保存或打开裁剪预览后才会加载；本地媒体则直接在游戏客户端读取。</span></div></div>
+                  <div class="help-step"><span class="help-num">3</span><div><strong>保留画框方块</strong><span>模组端“清空画面”只移除图片与裁剪；删除整组仅对 Spigot / Paper / Leaf 地图画框可用。</span></div></div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function bindSettingsControls() {
+    const select = $('#settingRefresh');
+    if (!select) {
+      return;
+    }
+    select.addEventListener('change', async () => {
+      const seconds = Number(select.value);
+      state.settings = await window.pw.saveSettings({ autoRefreshSeconds: seconds });
+      startAutoRefresh();
+      updateRefreshStatus();
+      toast('自动刷新设置已保存', 'success');
+    });
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Overlays, confirm, help                                                 */
+  /* ----------------------------------------------------------------------- */
+
+  function pushOverlay(html, className = '', id = '') {
+    const root = $('#overlayRoot');
+    const overlay = document.createElement('div');
+    overlay.className = `overlay ${className}`.trim();
+    if (id) {
+      overlay.id = id;
+    }
+    overlay.innerHTML = html;
+    root.appendChild(overlay);
+    return overlay;
+  }
+
+  function closeOverlayElement(element) {
+    if (!element) {
+      return;
+    }
+    const closedDrawer = element.id === 'drawerOverlay';
+    if (closedDrawer) {
+      state.drawer = null;
+    }
+    if (element.classList.contains('confirm-overlay')) {
+      state.confirmAction = null;
+    }
+    element.remove();
+    if (closedDrawer && state.connection && state.currentView) {
+      renderView();
+    }
+  }
+
+  function closeTopOverlay() {
+    const root = $('#overlayRoot');
+    const last = root.lastElementChild;
+    if (last) {
+      closeOverlayElement(last);
+    }
+  }
+
+  function closeAllOverlays() {
+    $('#overlayRoot').innerHTML = '';
+    state.drawer = null;
+    state.confirmAction = null;
+  }
+
+  function showConfirm({ title, message, confirmText = '确认', danger = false, onConfirm }) {
+    state.confirmAction = onConfirm;
+    const html = `
+      <div class="modal small" role="alertdialog" aria-label="${escapeHtml(title)}">
+        <div class="confirm-body">
+          <div class="confirm-icon" style="${danger ? '' : 'color:var(--amber);background:var(--amber-soft);border-color:rgba(248,157,19,.24)'}">${icon(danger ? 'alert' : 'info')}</div>
+          <h2>${escapeHtml(title)}</h2>
+          <p>${escapeHtml(message)}</p>
+          <div class="confirm-actions">
+            <button class="btn btn-ghost btn-sm" data-act="confirm-cancel">取消</button>
+            <button class="btn ${danger ? 'btn-danger' : 'btn-primary'} btn-sm" data-act="confirm-ok">${escapeHtml(confirmText)}</button>
+          </div>
+        </div>
+      </div>`;
+    pushOverlay(html, 'center nested confirm-overlay');
+  }
+
+  function showHelpModal() {
+    const info = state.info || {};
+    const html = `
+      <div class="modal" role="dialog" aria-label="如何连接">
+        <div class="modal-head">
+          <div><h2>如何连接单机世界？</h2><p>Picture Wall 桌面客户端会像 Linker 一样连接运行中的本地模组</p></div>
+          <button class="icon-btn" data-act="close-overlay" title="关闭">${icon('x')}</button>
+        </div>
+        <div class="modal-body">
+          <div class="help-list">
+            <div class="help-step"><span class="help-num">1</span><div><strong>安装 1.8.0 模组并进入存档</strong><span>把对应加载器的 Picture Wall 模组放入 Minecraft 实例的 mods 目录，启动游戏并进入任意单机存档。</span></div></div>
+            <div class="help-step"><span class="help-num">2</span><div><strong>等待自动发现</strong><span>模组启动管理面板后会在 <span class="mono">${escapeHtml(info.bridgeFile || '%APPDATA%/PictureWall/bridge.json')}</span> 写入本地桥接信息，客户端会立即出现「运行中」卡片。</span></div></div>
+            <div class="help-step"><span class="help-num">3</span><div><strong>手动读取游戏目录</strong><span>如果自动发现没有出现，点击「选择游戏目录」选中包含 <span class="mono">config/picturewall-web.properties</span> 的目录（例如 <span class="mono">.minecraft</span> 或版本隔离目录），客户端会读取地址、端口与令牌。</span></div></div>
+            <div class="help-step"><span class="help-num">4</span><div><strong>或者手动输入令牌</strong><span>打开 <span class="mono">config/picturewall-web.properties</span>，将 <span class="mono">host</span>、<span class="mono">port</span> 与 <span class="mono">token</span> 填入连接卡片即可。</span></div></div>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button class="btn btn-ghost btn-sm" data-act="close-overlay">关闭</button>
+          <button class="btn btn-primary btn-sm" data-act="help-choose-dir">${icon('folder')}选择游戏目录</button>
+        </div>
+      </div>`;
+    pushOverlay(html, 'center');
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Actions                                                                 */
+  /* ----------------------------------------------------------------------- */
+
+  async function handleChooseGameDir(options = {}) {
+    const { connectIfOnline = false, target = 'landing' } = options;
+    const picked = await window.pw.chooseGameDir();
+    if (picked.canceled) {
+      return;
+    }
+    const result = await window.pw.probeGameDir(picked.gameDir);
+    if (!result.ok || !result.candidates || result.candidates.length === 0) {
+      const message = (result && result.error) || '该目录下没有找到 Picture Wall 配置';
+      if (target === 'landing') {
+        showManualError(message);
+      }
+      toast(message, 'error');
+      return;
+    }
+    const candidate = result.candidates[0];
+    state.settings = await window.pw.loadSettings();
+    if (target === 'landing') {
+      $('#manualHost').value = candidate.host || '127.0.0.1';
+      $('#manualPort').value = String(candidate.port || 8765);
+      $('#manualToken').value = candidate.token || '';
+      showManualError('');
+    }
+    state.candidates = [
+      candidate,
+      ...state.candidates.filter((item) => !(item.baseUrl === candidate.baseUrl && item.token === candidate.token))
+    ];
+    renderLandingCandidates();
+    if (candidate.online && (connectIfOnline || target === 'landing')) {
+      state.suppressAutoConnect = false;
+      await connectCandidate(candidate, { auto: false });
+    } else if (candidate.online) {
+      toast('已读取配置，可点击连接', 'success');
+    } else {
+      const message = '已读取配置，但游戏当前未运行。请先进入单机存档，再点击重试。';
+      if (target === 'landing') {
+        showManualError(message);
+      }
+      toast(message, 'error');
+    }
+  }
+
+  async function chooseGameDirConnection() {
+    if (!state.connection) {
+      return;
+    }
+    const picked = await window.pw.chooseGameDir();
+    if (picked.canceled) {
+      return;
+    }
+    state.connection.gameDir = picked.gameDir;
+    await window.pw.setMediaRoot(picked.gameDir);
+    await window.pw.saveSettings({ gameDir: picked.gameDir });
+    state.settings = await window.pw.loadSettings();
+    toast('已更新游戏目录', 'success');
+    await loadMedia({ silent: true });
+    renderView();
+  }
+
+  async function handleAction(act, element) {
+    switch (act) {
+      case 'landing-connect': {
+        const candidate = state.candidates.find((item) => item.id === element.dataset.id);
+        if (candidate) {
+          state.suppressAutoConnect = false;
+          await connectCandidate(candidate, { auto: false });
+        }
+        break;
+      }
+      case 'goto':
+        navigate(element.dataset.view);
+        break;
+      case 'open-display': {
+        const display = findDisplay(element.dataset.id);
+        if (display) {
+          openDrawer(display);
+        }
+        break;
+      }
+      case 'filter-displays':
+        state.displayFilter = element.dataset.filter || 'all';
+        $$('#displayFilters button').forEach((button) => {
+          button.classList.toggle('active', button.dataset.filter === state.displayFilter);
+        });
+        refreshDisplaysGrid();
+        break;
+      case 'clear-display-filter':
+        state.displayFilter = 'all';
+        state.displayQuery = '';
+        state.currentView = 'displays';
+        renderView();
+        break;
+      case 'refresh-state':
+        await refreshState({ manual: true });
+        break;
+      case 'discover-refresh':
+        element.classList.add('spinning');
+        await refreshDiscovery({ silent: false, autoConnectAttempt: false });
+        element.classList.remove('spinning');
+        if (state.currentView === 'connection') {
+          renderView();
+        }
+        break;
+      case 'open-web-panel':
+        if (state.connection) {
+          window.pw.openExternal(state.connection.baseUrl);
+        }
+        break;
+      case 'drawer-choose-media':
+        openMediaPickerForDrawer();
+        break;
+      case 'media-pick': {
+        const source = element.dataset.source || '';
+        const picker = element.closest('.overlay');
+        if (state.drawer) {
+          state.drawer.draft.source = source;
+          const input = $('#drawerSource');
+          if (input) {
+            input.value = source;
+          }
+          updateEditorPreview();
+        }
+        closeOverlayElement(picker);
+        break;
+      }
+      case 'drawer-reset-crop':
+        if (state.drawer) {
+          state.drawer.draft.crop = [0, 0, 0, 0];
+          syncCropUi();
+        }
+        break;
+      case 'drawer-save':
+        await saveDrawer();
+        break;
+      case 'drawer-clear':
+        clearDisplay();
+        break;
+      case 'drawer-remove':
+        removeDisplay();
+        break;
+      case 'media-import':
+        await importMediaDialog();
+        break;
+      case 'media-refresh':
+        state.media.query = '';
+        await loadMedia();
+        break;
+      case 'media-reveal': {
+        const result = await window.pw.revealMedia(state.connection?.gameDir);
+        if (!result.ok) {
+          toast(result.error || '打开文件夹失败', 'error');
+        }
+        break;
+      }
+      case 'media-copy':
+        copyText(element.dataset.source || '', '已复制 local: 引用');
+        break;
+      case 'media-use':
+        openDisplayPickerForSource(element.dataset.source || '');
+        break;
+      case 'media-delete': {
+        const name = element.dataset.name;
+        showConfirm({
+          title: '删除本地媒体文件？',
+          message: `将从 config/picturewall 中删除 ${name}。正在引用该文件的画框会失去画面。`,
+          confirmText: '删除文件',
+          danger: true,
+          onConfirm: async () => {
+            const result = await window.pw.deleteMedia(state.connection?.gameDir, name);
+            if (result.ok) {
+              toast('媒体文件已删除', 'success');
+              logActivity(`删除本地媒体 ${name}`);
+              await loadMedia();
+            } else {
+              toast(result.error || '删除失败', 'error');
+            }
+          }
+        });
+        break;
+      }
+      case 'display-pick': {
+        const display = findDisplay(element.dataset.id);
+        const source = element.dataset.source || '';
+        const picker = element.closest('.overlay');
+        closeOverlayElement(picker);
+        if (display) {
+          openDrawer(display, { source });
+        }
+        break;
+      }
+      case 'choose-game-dir-media':
+        await chooseGameDirForMedia();
+        break;
+      case 'choose-game-dir-connection':
+        await chooseGameDirConnection();
+        break;
+      case 'toggle-auto-connect': {
+        const next = !(state.settings.autoConnect !== false);
+        state.settings = await window.pw.saveSettings({ autoConnect: next });
+        element.classList.toggle('on', next);
+        element.setAttribute('aria-checked', String(next));
+        toast(next ? '已开启自动连接' : '已关闭自动连接', 'success');
+        break;
+      }
+      case 'reset-connections': {
+        showConfirm({
+          title: '清除本机连接记录？',
+          message: '将移除最近连接、已保存连接和游戏目录记录。模组配置与本地媒体文件不会受影响。',
+          confirmText: '清除记录',
+          danger: true,
+          onConfirm: async () => {
+            state.settings = await window.pw.saveSettings({
+              lastConnection: null,
+              savedConnections: [],
+              knownGameDirs: []
+            });
+            toast('本机连接记录已清除', 'success');
+            renderView();
+          }
+        });
+        break;
+      }
+      case 'copy-text':
+        copyText(element.dataset.text || '', '已复制');
+        break;
+      case 'close-overlay':
+        closeOverlayElement(element.closest('.overlay'));
+        break;
+      case 'confirm-cancel':
+        closeOverlayElement(element.closest('.overlay'));
+        break;
+      case 'confirm-ok': {
+        const callback = state.confirmAction;
+        closeOverlayElement(element.closest('.overlay'));
+        state.confirmAction = null;
+        if (typeof callback === 'function') {
+          await callback();
+        }
+        break;
+      }
+      case 'help-choose-dir':
+        closeOverlayElement(element.closest('.overlay'));
+        await handleChooseGameDir({ connectIfOnline: true, target: 'landing' });
+        break;
+      default:
+        break;
+    }
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Global events                                                           */
+  /* ----------------------------------------------------------------------- */
+
+  function bindGlobalEvents() {
+    $('#landingRefresh').addEventListener('click', manualRefreshDiscovery);
+    $('#landingChooseDirLink').addEventListener('click', () => handleChooseGameDir({ connectIfOnline: true, target: 'landing' }));
+    $('#chooseGameDirBtn').addEventListener('click', () => handleChooseGameDir({ connectIfOnline: true, target: 'landing' }));
+    $('#openHelpBtn').addEventListener('click', showHelpModal);
+
+    $('#manualForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      showManualError('');
+      let candidate;
+      try {
+        candidate = candidateFromManualFields(
+          $('#manualHost').value,
+          $('#manualPort').value,
+          $('#manualToken').value,
+          state.settings?.gameDir || null
+        );
+      } catch (error) {
+        showManualError(error.message);
+        return;
+      }
+      state.suppressAutoConnect = false;
+      await connectCandidate(candidate, { auto: false });
+    });
+
+    $$('#mainNav .nav-item').forEach((button) => {
+      button.addEventListener('click', () => navigate(button.dataset.view));
+    });
+    $('#refreshNowBtn').addEventListener('click', () => refreshState({ manual: true }));
+    $('#sideDisconnect').addEventListener('click', disconnect);
+    $('#openWebPanelBtn').addEventListener('click', () => {
+      if (state.connection) {
+        window.pw.openExternal(state.connection.baseUrl);
+      }
+    });
+
+    document.addEventListener('click', (event) => {
+      const overlay = event.target.closest('.overlay');
+      if (event.target === overlay) {
+        closeOverlayElement(overlay);
+        return;
+      }
+      const actionEl = event.target.closest('[data-act]');
+      if (actionEl) {
+        handleAction(actionEl.dataset.act, actionEl);
+      }
+    });
+
+    document.addEventListener('input', (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) {
+        return;
+      }
+      if (target.id === 'drawerSource' && state.drawer) {
+        state.drawer.draft.source = target.value;
+        updateEditorPreview();
+      } else if (target.dataset.crop != null && state.drawer) {
+        handleCropInput(Number(target.dataset.crop), target.value);
+      } else if (target.id === 'displaySearch') {
+        state.displayQuery = target.value;
+        refreshDisplaysGrid();
+      } else if (target.id === 'mediaSearch') {
+        state.media.query = target.value;
+        refreshMediaGrid();
+      }
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        closeTopOverlay();
+      }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && state.connection) {
+        refreshState({ silent: true });
+      }
+    });
+
+    window.addEventListener('dragover', (event) => event.preventDefault());
+    window.addEventListener('drop', (event) => event.preventDefault());
+
+    window.pw.onRefreshShortcut(() => {
+      if (state.connection) {
+        refreshState({ manual: true });
+      } else {
+        manualRefreshDiscovery();
+      }
+    });
+  }
+
+  async function init() {
+    state.info = await window.pw.info();
+    state.settings = await window.pw.loadSettings();
+    $('#landingVersion').textContent = state.info.version;
+    $('#appVersion').textContent = state.info.version;
+    bindGlobalEvents();
+    prefillManualFromLast();
+    renderLandingCandidates();
+    await refreshDiscovery({ silent: true, autoConnectAttempt: true });
+    startDiscoveryWatcher();
+  }
+
+  init().catch((error) => {
+    console.error(error);
+    toast(error.message || '初始化失败', 'error');
+  });
+})();

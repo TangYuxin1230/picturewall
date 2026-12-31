@@ -2,9 +2,9 @@
 
 适用于 Minecraft 1.21.1 的多加载器画框项目，支持 Fabric、Forge、NeoForge 模组，以及 Spigot、Paper、Leaf 服务端插件，可把本地图片、动画 GIF 或 MP4 视频显示在游戏世界的墙面上。
 
-官网：<https://picturewall.t20111230.workers.dev>（源码位于 `site/`，使用 Cloudflare Workers 静态资源部署）。
+官网：<https://picturewall.lhj.cn>（源码位于 `site/`，使用 Cloudflare Workers 静态资源部署）。
 
-下载：Minecraft 1.21.1 请前往 [v1.7.0 发布页](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.7.0) 下载对应加载器的 JAR：`picturewall-1.7.0.jar`（Fabric）、`picturewall-forge-1.7.0-forge.jar`（Forge）、`picturewall-neoforge-1.7.0-neoforge.jar`（NeoForge）、`picturewall-spigot-1.7.0-spigot.jar`（Spigot/Paper/Leaf）。Minecraft 1.20.1 Fabric 版本请前往 [v1.5.13 发布页](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13) 下载 `picturewall-1.5.13-mc1.20.1.jar`。
+下载：Minecraft 1.21.1 请前往 [v1.8.0 发布页](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.8.0) 下载对应加载器的 JAR：`picturewall-1.8.0.jar`（Fabric）、`picturewall-forge-1.8.0-forge.jar`（Forge）、`picturewall-neoforge-1.8.0-neoforge.jar`（NeoForge）、`picturewall-spigot-1.8.0-spigot.jar`（Spigot/Paper/Leaf）。Minecraft 1.20.1 Fabric 版本请前往 [v1.5.13 发布页](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13) 下载 `picturewall-1.5.13-mc1.20.1.jar`。
 
 ## 合成配方
 
@@ -17,10 +17,10 @@
 
 ## 支持的加载器
 
-- **Fabric**：将 `picturewall-1.7.0.jar` 放入服务端和客户端的 `mods` 文件夹，并安装 Fabric Loader 0.16.10+ 与 Fabric API 0.110.0+1.21.1。
-- **Forge**：将 `picturewall-forge-1.7.0-forge.jar` 放入服务端和客户端的 `mods` 文件夹，需要 Forge 1.21.1（52.x）。JCodec 已内嵌。
-- **NeoForge**：将 `picturewall-neoforge-1.7.0-neoforge.jar` 放入服务端和客户端的 `mods` 文件夹，需要 NeoForge 1.21.1（21.1.x）。JCodec 已内嵌。
-- **Spigot / Paper / Leaf**：将 `picturewall-spigot-1.7.0-spigot.jar` 放入服务端的 `plugins` 文件夹，无需客户端安装模组。插件使用原版物品展示框与地图渲染，原版客户端以及 Fabric/Forge/NeoForge 客户端都能直接看到画面。
+- **Fabric**：将 `picturewall-1.8.0.jar` 放入服务端和客户端的 `mods` 文件夹，并安装 Fabric Loader 0.16.10+ 与 Fabric API 0.110.0+1.21.1。
+- **Forge**：将 `picturewall-forge-1.8.0-forge.jar` 放入服务端和客户端的 `mods` 文件夹，需要 Forge 1.21.1（52.x）。JCodec 已内嵌。
+- **NeoForge**：将 `picturewall-neoforge-1.8.0-neoforge.jar` 放入服务端和客户端的 `mods` 文件夹，需要 NeoForge 1.21.1（21.1.x）。JCodec 已内嵌。
+- **Spigot / Paper / Leaf**：将 `picturewall-spigot-1.8.0-spigot.jar` 放入服务端的 `plugins` 文件夹，无需客户端安装模组。插件使用原版物品展示框与地图渲染，原版客户端以及 Fabric/Forge/NeoForge 客户端都能直接看到画面。
 - **客户端加载器**：Fabric、Forge、NeoForge 服务端请使用对应加载器的客户端模组；Spigot/Paper/Leaf 服务端使用服务端插件渲染，不依赖客户端模组。
 
 ### Spigot / Paper / Leaf 服务端插件用法
@@ -42,6 +42,16 @@
 - 如果只允许本机访问，将 `host` 设为 `127.0.0.1`。请勿将管理端口直接暴露到公网；公网访问建议使用反向代理与 HTTPS，并妥善保管访问令牌。
 
 面板功能：仪表盘（在线玩家、画框数量、已设置画面、联动分组、运行时间）、画框管理（搜索、筛选、在线修改画面链接与裁剪比例、清空画面或删除画框组）和设置页（面板地址、监听地址、配置文件路径与端口修改说明）。面板界面采用与官网统一的暖琥珀配色。
+
+## 单机桌面客户端
+
+`desktop/` 提供面向非联机 / 单机存档的桌面客户端（Windows x64 便携版，`PictureWall-Client-1.8.0-win-x64.exe`），参考 Linker 的本地桥接方式连接运行中的模组：
+
+- 安装 Picture Wall 1.8.0 模组并进入单机存档后，Fabric / Forge / NeoForge 服务端逻辑会把管理面板地址、端口、令牌、游戏目录与媒体目录写入 `%APPDATA%/PictureWall/bridge.json`（Linux 为 `~/.config/picturewall/bridge.json`，macOS 为 `~/Library/Application Support/PictureWall/bridge.json`）。
+- 桌面客户端自动读取桥接文件并连接单机世界中的管理面板；退出存档时模组会删除桥接文件，客户端自动回到连接页，重新进入存档后自动重连。
+- 提供总览统计、画框搜索与筛选、在线编辑来源与裁剪、布局预览（未放置格子以灰色显示）、清空画面、本地媒体库（拖入图片 / GIF / MP4，按 SHA-256 命名写入 `config/picturewall` 并应用到画框）以及手动输入地址 / 端口 / 令牌或选择游戏目录读取配置。
+- 修改端口或令牌仍通过 `config/picturewall-web.properties` 完成；桌面客户端会从桥接文件或配置文件读取最新值。
+- 从源码构建：`cd desktop && npm install && npm run dist`，产物位于 `desktop/release/`。也可以 `npm start` 直接运行开发版。
 
 ## 安装与使用
 
@@ -102,16 +112,16 @@ npx wrangler deploy
 
 A Minecraft 1.21.1 picture-frame project with Fabric, Forge, and NeoForge mods plus a Spigot/Paper/Leaf server plugin. Right-click the frame to choose a local image, animated GIF, or MP4 video, or enter a direct HTTP(S) media URL.
 
-Website: <https://picturewall.t20111230.workers.dev> (source in `site/`, deployed to Cloudflare Workers static assets).
+Website: <https://picturewall.lhj.cn> (source in `site/`, deployed to Cloudflare Workers static assets).
 
-Downloads: get the matching jar from the [v1.7.0 release](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.7.0): `picturewall-1.7.0.jar` for Fabric, `picturewall-forge-1.7.0-forge.jar` for Forge, `picturewall-neoforge-1.7.0-neoforge.jar` for NeoForge, and `picturewall-spigot-1.7.0-spigot.jar` for Spigot/Paper/Leaf. The Minecraft 1.20.1 Fabric build remains available from the [v1.5.13 release](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13) as `picturewall-1.5.13-mc1.20.1.jar`.
+Downloads: get the matching jar from the [v1.8.0 release](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.8.0): `picturewall-1.8.0.jar` for Fabric, `picturewall-forge-1.8.0-forge.jar` for Forge, `picturewall-neoforge-1.8.0-neoforge.jar` for NeoForge, and `picturewall-spigot-1.8.0-spigot.jar` for Spigot/Paper/Leaf. The Minecraft 1.20.1 Fabric build remains available from the [v1.5.13 release](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13) as `picturewall-1.5.13-mc1.20.1.jar`.
 
 ### Loaders
 
-- **Fabric**: install `picturewall-1.7.0.jar` on the server and every client with Fabric Loader 0.16.10+ and Fabric API 0.110.0+1.21.1.
-- **Forge**: install `picturewall-forge-1.7.0-forge.jar` on the server and every client with Forge 1.21.1 (52.x). JCodec is bundled.
-- **NeoForge**: install `picturewall-neoforge-1.7.0-neoforge.jar` on the server and every client with NeoForge 1.21.1 (21.1.x). JCodec is bundled.
-- **Spigot / Paper / Leaf**: install `picturewall-spigot-1.7.0-spigot.jar` in the server's `plugins` folder. No client mod is required; it renders images with vanilla item frames and maps, so vanilla and modded clients can all see them.
+- **Fabric**: install `picturewall-1.8.0.jar` on the server and every client with Fabric Loader 0.16.10+ and Fabric API 0.110.0+1.21.1.
+- **Forge**: install `picturewall-forge-1.8.0-forge.jar` on the server and every client with Forge 1.21.1 (52.x). JCodec is bundled.
+- **NeoForge**: install `picturewall-neoforge-1.8.0-neoforge.jar` on the server and every client with NeoForge 1.21.1 (21.1.x). JCodec is bundled.
+- **Spigot / Paper / Leaf**: install `picturewall-spigot-1.8.0-spigot.jar` in the server's `plugins` folder. No client mod is required; it renders images with vanilla item frames and maps, so vanilla and modded clients can all see them.
 
 ### Spigot / Paper / Leaf plugin usage
 
@@ -132,6 +142,15 @@ Every server variant (Fabric, Forge, NeoForge, and the Spigot/Paper/Leaf plugin)
 - Set `host` to `127.0.0.1` for local-only access. Do not expose the admin port directly to the public internet; use a reverse proxy with HTTPS and keep the token secret.
 
 The panel provides a dashboard (online players, frame counts, images set, linked groups, uptime), frame management (search/filter, edit image URL and crop, clear a frame or delete a display group), and a settings page with the panel address, config file path, and port-change instructions.
+
+### Singleplayer desktop client
+
+The `desktop/` directory contains a Windows x64 portable desktop app (`PictureWall-Client-1.8.0-win-x64.exe`) for singleplayer worlds, inspired by Linker's local bridge workflow:
+
+- With Picture Wall 1.8.0 installed in a singleplayer world, the Fabric / Forge / NeoForge server logic writes the admin panel address, port, token, game directory, and media directory to `%APPDATA%/PictureWall/bridge.json` (`~/.config/picturewall/bridge.json` on Linux, `~/Library/Application Support/PictureWall/bridge.json` on macOS).
+- The desktop app discovers the running world automatically, reconnects when the world is reopened, and returns to the connection screen when the world exits (the mod removes the bridge file on shutdown).
+- It includes a dashboard, display search/filter, online source and crop editing, layout previews with gray placeholders for unplaced cells, clearing displays, a local media library (drag in images/GIFs/MP4s; files are stored in `config/picturewall` using SHA-256 names and can be applied to displays), and manual address/port/token or game-directory connections.
+- Build from source with `cd desktop && npm install && npm run dist`; output is written to `desktop/release/`. Use `npm start` to run the development build.
 
 Crafting recipes are illustrated in the screenshots above. The Frame Linker currently uses the vanilla brush icon.
 
@@ -160,9 +179,10 @@ gradlew.bat build
 gradle -p platforms/forge build
 gradle -p platforms/neoforge build
 gradle -p platforms/spigot build
+cd desktop && npm install && npm run dist
 ```
 
-The remapped mod jar and loader/plugin jars are created under the respective `build/libs` directories.
+The remapped mod jar and loader/plugin jars are created under the respective `build/libs` directories, and the portable desktop client is written to `desktop/release/`.
 
 ### Website deployment
 

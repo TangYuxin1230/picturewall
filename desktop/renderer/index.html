@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https: pwmedia:; media-src 'self' blob: http: https: pwmedia:; font-src 'self'; connect-src 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Picture Wall</title>
+  <link rel="stylesheet" href="./app.css">
+</head>
+<body>
+<svg class="svg-sprite" aria-hidden="true">
+  <symbol id="i-logo" viewBox="0 0 24 24">
+    <rect x="3" y="3" width="18" height="18" rx="4.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+    <circle cx="8.5" cy="8.5" r="1.6" fill="currentColor"/>
+    <path d="M4.5 17.2 9 12.6l3.2 3.1 2.3-2.2 5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-dashboard" viewBox="0 0 24 24">
+    <rect x="3.5" y="3.5" width="7" height="7" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.7"/>
+    <rect x="13.5" y="3.5" width="7" height="7" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.7"/>
+    <rect x="3.5" y="13.5" width="7" height="7" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.7"/>
+    <rect x="13.5" y="13.5" width="7" height="7" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.7"/>
+  </symbol>
+  <symbol id="i-frame" viewBox="0 0 24 24">
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/>
+    <circle cx="8.5" cy="9.5" r="1.3" fill="currentColor"/>
+    <path d="m5.5 17 4.3-4.2 3 2.8 2.4-2.3 3.8 3.7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-media" viewBox="0 0 24 24">
+    <path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h3.2l1.7 2H18a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+    <path d="M8 14.8 10.5 12l2.1 2 1.8-1.6 2.2 2.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24">
+    <path d="M9 7V4M15 7V4M7 7h10v4.2a5 5 0 0 1-10 0zM12 16.2V21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/>
+    <path d="M19.4 13.3a7.7 7.7 0 0 0 0-2.6l1.8-1.4-1.8-3.1-2.1.8a7.6 7.6 0 0 0-2.2-1.3L14.8 3h-3.6l-.3 2.7A7.6 7.6 0 0 0 8.7 7l-2.1-.8-1.8 3.1 1.8 1.4a7.7 7.7 0 0 0 0 2.6l-1.8 1.4 1.8 3.1 2.1-.8a7.6 7.6 0 0 0 2.2 1.3l.3 2.7h3.6l.3-2.7a7.6 7.6 0 0 0 2.2-1.3l2.1.8 1.8-3.1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24">
+    <path d="M19 8.5A8 8 0 1 0 20 14M19 4v5h-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-search" viewBox="0 0 24 24">
+    <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+    <path d="m16 16 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24">
+    <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24">
+    <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4.5 15.5v2.8A2.2 2.2 0 0 0 6.7 20.5h10.6a2.2 2.2 0 0 0 2.2-2.2v-2.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24">
+    <path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h3.2l1.7 2H18a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24">
+    <path d="M4.5 7h15M9.5 7V4.5h5V7M7 7l.8 12.2a1.8 1.8 0 0 0 1.8 1.8h4.8a1.8 1.8 0 0 0 1.8-1.8L17 7M10 11v6M14 11v6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24">
+    <path d="m14.5 5.5 4 4M5 19l1-4L16.8 4.2a1.6 1.6 0 0 1 2.3 0l.7.7a1.6 1.6 0 0 1 0 2.3L9 18z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-external" viewBox="0 0 24 24">
+    <path d="M13.5 5H19v5.5M19 5l-8.5 8.5M10 5.5H6.8A1.8 1.8 0 0 0 5 7.3v9.9A1.8 1.8 0 0 0 6.8 19h9.9a1.8 1.8 0 0 0 1.8-1.8V14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24">
+    <rect x="8.5" y="8.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/>
+    <path d="M15.5 8.5v-2A2 2 0 0 0 13.5 4.5h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-x" viewBox="0 0 24 24">
+    <path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-check" viewBox="0 0 24 24">
+    <path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24">
+    <path d="M12 4.5 21 19H3zM12 9.5v4.2M12 16.6v.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24">
+    <path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24">
+    <rect x="3.5" y="4.5" width="17" height="12" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.7"/>
+    <path d="M9 20h6M12 16.5V20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-gamepad" viewBox="0 0 24 24">
+    <path d="M7.5 8.5h9a4.5 4.5 0 0 1 4.3 5.8l-.7 2.2a2.4 2.4 0 0 1-4.2.9L14.5 16h-5l-1.4 1.4a2.4 2.4 0 0 1-4.2-.9l-.7-2.2A4.5 4.5 0 0 1 7.5 8.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+    <path d="M8 11.5v2.2M6.9 12.6h2.2M15.5 11.8h.1M17 13.3h.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-crop" viewBox="0 0 24 24">
+    <path d="M7 3.5V17h13.5M3.5 7H17v13.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.7"/>
+    <path d="M12 7.5V12l3 1.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-users" viewBox="0 0 24 24">
+    <circle cx="9" cy="8.5" r="3.2" fill="none" stroke="currentColor" stroke-width="1.7"/>
+    <path d="M3.5 19.5a5.5 5.5 0 0 1 11 0M16 5.8a3 3 0 0 1 0 5.7M17.5 14.3a4.8 4.8 0 0 1 3 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24">
+    <path d="m12 3.8 8.5 4.4L12 12.6 3.5 8.2zM4 12.3l8 4.2 8-4.2M4 16.1l8 4.2 8-4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-play" viewBox="0 0 24 24">
+    <path d="M8.5 5.5 18 12l-9.5 6.5z" fill="currentColor"/>
+  </symbol>
+  <symbol id="i-film" viewBox="0 0 24 24">
+    <rect x="3.5" y="5" width="17" height="14" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.7"/>
+    <path d="M8 5v14M16 5v14M3.5 9.5H8M3.5 14.5H8M16 9.5h4.5M16 14.5h4.5" fill="none" stroke="currentColor" stroke-width="1.5"/>
+  </symbol>
+  <symbol id="i-info" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.7"/>
+    <path d="M12 11v5.2M12 7.8v.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24">
+    <path d="M4 9.5a12 12 0 0 1 16 0M7 13a8 8 0 0 1 10 0M9.8 16.3a3.6 3.6 0 0 1 4.4 0M12 19.5h.01" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-wifi-off" viewBox="0 0 24 24">
+    <path d="M4 9.5a12 12 0 0 1 4-2.7M10.5 6.2a12 12 0 0 1 9.5 3.3M7 13a8 8 0 0 1 4-2.2M13.5 10.9a8 8 0 0 1 3.5 2.1M9.8 16.3a3.6 3.6 0 0 1 4.4 0M12 19.5h.01M4 4l16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-sparkles" viewBox="0 0 24 24">
+    <path d="m12 4 1.3 4.2L17.5 9.5l-4.2 1.3L12 15l-1.3-4.2L6.5 9.5l4.2-1.3zM18.5 15l.7 2.1 2.1.7-2.1.7-.7 2.1-.7-2.1-2.1-.7 2.1-.7zM5.5 14.5l.6 1.7 1.7.6-1.7.6-.6 1.7-.6-1.7-1.7-.6 1.7-.6z" fill="currentColor"/>
+  </symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24">
+    <path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-image" viewBox="0 0 24 24">
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/>
+    <circle cx="8.5" cy="9.5" r="1.3" fill="currentColor"/>
+    <path d="m5.5 17 4.3-4.2 3 2.8 2.4-2.3 3.8 3.7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+</svg>
+
+<div id="landingView" class="landing-view">
+  <div class="landing-drag"></div>
+  <div class="landing-orb landing-orb-a"></div>
+  <div class="landing-orb landing-orb-b"></div>
+  <div class="landing-grid-bg"></div>
+  <div class="landing-content">
+    <div class="landing-hero">
+      <div class="brand-row">
+        <div class="brand-mark brand-mark-lg"><svg><use href="#i-logo"></use></svg></div>
+        <span class="brand-word">Picture Wall</span>
+        <span class="badge badge-amber">桌面客户端</span>
+      </div>
+      <div class="hero-eyebrow"><span class="pulse-dot"></span> 单机世界 · 本地直连</div>
+      <h1>把画框管理，<br><span class="text-amber">搬进桌面。</span></h1>
+      <p class="hero-lead">连接正在运行的单机存档，实时管理画框、裁剪布局与本地媒体。进入存档后自动发现，像 Linker 一样衔接游戏与桌面工作流。</p>
+      <div class="hero-points">
+        <div class="hero-point"><span class="point-icon"><svg><use href="#i-wifi"></use></svg></span><div><strong>自动发现</strong><span>检测单机世界写入的本地桥接信息</span></div></div>
+        <div class="hero-point"><span class="point-icon"><svg><use href="#i-frame"></use></svg></span><div><strong>实时管理</strong><span>在线修改画面、裁剪与画框组</span></div></div>
+        <div class="hero-point"><span class="point-icon"><svg><use href="#i-media"></use></svg></span><div><strong>本地媒体库</strong><span>拖入图片、GIF、MP4 即可应用到画框</span></div></div>
+      </div>
+      <div class="hero-foot">
+        <span>Fabric</span><i></i><span>Forge</span><i></i><span>NeoForge</span><i></i><span>Minecraft 1.21.1</span>
+      </div>
+    </div>
+
+    <div class="connect-card">
+      <div class="connect-card-head">
+        <div>
+          <h2>连接游戏</h2>
+          <p>自动检测正在运行的单机存档</p>
+        </div>
+        <button id="landingRefresh" class="icon-btn" title="重新检测" aria-label="重新检测">
+          <svg><use href="#i-refresh"></use></svg>
+        </button>
+      </div>
+      <div id="lostNotice" class="notice notice-warn hidden"></div>
+      <div id="detectedList" class="detected-list"></div>
+      <div class="divider"><span>或手动连接</span></div>
+      <form id="manualForm" class="manual-form" novalidate>
+        <div class="field-row">
+          <label class="field"><span>服务器地址</span><input id="manualHost" type="text" value="127.0.0.1" autocomplete="off" spellcheck="false"></label>
+          <label class="field field-port"><span>端口</span><input id="manualPort" type="text" value="8765" inputmode="numeric" autocomplete="off"></label>
+        </div>
+        <label class="field">
+          <span>访问令牌</span>
+          <div class="input-with-action">
+            <input id="manualToken" type="password" placeholder="粘贴 picturewall-web.properties 中的 token" autocomplete="off" spellcheck="false">
+            <button type="button" id="chooseGameDirBtn" class="input-action">选择目录读取</button>
+          </div>
+        </label>
+        <p id="manualError" class="form-error hidden"></p>
+        <div class="manual-actions">
+          <button type="submit" id="manualSubmit" class="btn btn-primary btn-wide">连接</button>
+          <button type="button" id="openHelpBtn" class="btn btn-ghost">如何连接？</button>
+        </div>
+      </form>
+      <div class="connect-card-foot">
+        <span class="foot-hint"><svg><use href="#i-info"></use></svg> 令牌位于 config/picturewall-web.properties</span>
+        <button id="landingChooseDirLink" class="link-btn">选择游戏目录</button>
+      </div>
+    </div>
+  </div>
+  <div class="landing-bottom">
+    <span>Picture Wall Desktop · v<span id="landingVersion">1.8.0</span></span>
+    <span>单机世界本地管理台</span>
+  </div>
+</div>
+
+<div id="appView" class="app-view hidden">
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <div class="brand-mark"><svg><use href="#i-logo"></use></svg></div>
+      <div>
+        <div class="brand-name">Picture Wall</div>
+        <div class="brand-sub">单机管理台</div>
+      </div>
+    </div>
+    <nav class="nav" id="mainNav">
+      <div class="nav-label">工作台</div>
+      <button class="nav-item active" data-view="dashboard"><svg><use href="#i-dashboard"></use></svg><span>总览</span></button>
+      <button class="nav-item" data-view="displays"><svg><use href="#i-frame"></use></svg><span>画框管理</span><span class="nav-count" id="navDisplayCount">0</span></button>
+      <button class="nav-item" data-view="media"><svg><use href="#i-media"></use></svg><span>媒体库</span><span class="nav-count" id="navMediaCount"></span></button>
+      <div class="nav-label nav-label-gap">连接</div>
+      <button class="nav-item" data-view="connection"><svg><use href="#i-plug"></use></svg><span>游戏连接</span></button>
+      <button class="nav-item" data-view="settings"><svg><use href="#i-settings"></use></svg><span>设置</span></button>
+    </nav>
+    <div class="sidebar-spacer"></div>
+    <div class="side-connection">
+      <div class="side-connection-head">
+        <span class="status-dot online" id="sideStatusDot"></span>
+        <span class="side-world" id="sideWorldName">未连接</span>
+      </div>
+      <div class="side-connection-meta" id="sideConnectionMeta">本地直连</div>
+      <div class="side-connection-row">
+        <span id="sideBaseUrl">—</span>
+        <button id="sideDisconnect" class="link-btn">断开</button>
+      </div>
+    </div>
+    <div class="sidebar-foot">
+      <button id="openWebPanelBtn" class="side-link"><svg><use href="#i-external"></use></svg><span>浏览器管理面板</span></button>
+      <span class="version">Desktop v<span id="appVersion">1.8.0</span></span>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <h1 id="pageTitle">总览</h1>
+        <p id="pageSubtitle">加载中…</p>
+      </div>
+      <div class="topbar-actions">
+        <div id="lostBanner" class="connection-pill offline hidden"><span class="status-dot"></span>连接已断开</div>
+        <span class="refresh-status" id="refreshStatus">更新于 --:--:--</span>
+        <button id="refreshNowBtn" class="btn btn-ghost btn-sm"><svg><use href="#i-refresh"></use></svg>刷新</button>
+      </div>
+    </header>
+    <div id="viewContainer" class="view-container"></div>
+  </main>
+</div>
+
+<div id="overlayRoot"></div>
+<div id="toastRoot" class="toast-root" aria-live="polite"></div>
+<script src="./app.js"></script>
+</body>
+</html>

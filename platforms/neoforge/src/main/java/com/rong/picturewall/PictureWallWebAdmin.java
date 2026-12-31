@@ -1,6 +1,7 @@
 package com.rong.picturewall;
 
 import com.rong.picturewall.web.AdminConfig;
+import com.rong.picturewall.web.AdminDiscovery;
 import com.rong.picturewall.web.AdminDisplay;
 import com.rong.picturewall.web.AdminPanelSource;
 import com.rong.picturewall.web.AdminSnapshot;
@@ -28,12 +29,13 @@ import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 
 public final class PictureWallWebAdmin {
    private static final Logger WEB_LOG = Logger.getLogger("picturewall-web");
-   private static final String VERSION = "1.7.0";
+   private static final String VERSION = "1.8.0";
    private static final String PLATFORM = "NeoForge";
    private static AdminWebServer webServer;
    private static AdminConfig config;
    private static MinecraftServer server;
    private static long startedAt;
+   private static boolean discoveryPublished;
 
    private PictureWallWebAdmin() {
    }
@@ -62,6 +64,23 @@ public final class PictureWallWebAdmin {
                loaded.port,
                loaded.filePath
             );
+            if (event.getServer().isSingleplayer()) {
+               String worldName = event.getServer().getWorldData().getLevelName();
+               AdminDiscovery.publish(
+                  WEB_LOG,
+                  loaded,
+                  VERSION,
+                  PLATFORM,
+                  event.getServer().getServerVersion(),
+                  worldName == null || worldName.isBlank() ? "Singleplayer World" : worldName,
+                  created.displayHost(),
+                  loaded.port,
+                  loaded.token,
+                  event.getServer().getServerDirectory(),
+                  loaded.filePath
+               );
+               discoveryPublished = true;
+            }
          } else {
             PictureWallMod.LOGGER.warn("Picture Wall admin panel failed to start on port {}", loaded.port);
          }
@@ -74,6 +93,10 @@ public final class PictureWallWebAdmin {
       if (webServer != null) {
          webServer.stop();
          webServer = null;
+      }
+      if (discoveryPublished) {
+         AdminDiscovery.clear(WEB_LOG);
+         discoveryPublished = false;
       }
       server = null;
    }

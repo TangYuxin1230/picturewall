@@ -250,8 +250,8 @@
     if (!state) return;
     const server = state.server;
     const panel = state.panel || {};
-    $("sideVersion").textContent = `v${server.version || "1.7.0"}`;
-    $("serverVersion").textContent = server.version || "1.7.0";
+    $("sideVersion").textContent = `v${server.version || "1.8.0"}`;
+    $("serverVersion").textContent = server.version || "1.8.0";
     $("platformPill").textContent = server.platform || "Picture Wall";
     $("navDisplayCount").textContent = String(server.frameCount || (state.displays ? state.displays.length : 0));
     renderDashboard();
@@ -364,7 +364,7 @@
       : `编辑 <code>config/picturewall-web.properties</code> 中的 <code>port</code> 与 <code>host</code>，保存后重启服务器生效。`;
 
     const aboutRows = [
-      ["插件 / 模组版本", `v${server.version || "1.7.0"}`],
+      ["插件 / 模组版本", `v${server.version || "1.8.0"}`],
       ["平台", server.platform || "-"],
       ["Minecraft", server.minecraftVersion || "-"],
       ["画框数量", String(server.frameCount)],

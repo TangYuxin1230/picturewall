@@ -1,6 +1,7 @@
 package com.rong.picturewall;
 
 import com.rong.picturewall.web.AdminConfig;
+import com.rong.picturewall.web.AdminDiscovery;
 import com.rong.picturewall.web.AdminDisplay;
 import com.rong.picturewall.web.AdminPanelSource;
 import com.rong.picturewall.web.AdminSnapshot;
@@ -26,12 +27,13 @@ import java.util.logging.Logger;
 
 public final class PictureWallWebAdmin {
 	private static final Logger WEB_LOG = Logger.getLogger("picturewall-web");
-	private static final String VERSION = "1.7.0";
+	private static final String VERSION = "1.8.0";
 	private static final String PLATFORM = "Fabric";
 	private static AdminWebServer webServer;
 	private static AdminConfig config;
 	private static MinecraftServer server;
 	private static long startedAt;
+	private static boolean discoveryPublished;
 
 	private PictureWallWebAdmin() {
 	}
@@ -59,6 +61,23 @@ public final class PictureWallWebAdmin {
 						config.port,
 						config.filePath
 				);
+				if (startedServer.isSingleplayer()) {
+					String worldName = startedServer.getSaveProperties().getLevelName();
+					AdminDiscovery.publish(
+							WEB_LOG,
+							config,
+							VERSION,
+							PLATFORM,
+							startedServer.getVersion(),
+							worldName == null || worldName.isBlank() ? "Singleplayer World" : worldName,
+							webServer.displayHost(),
+							config.port,
+							config.token,
+							FabricLoader.getInstance().getGameDir(),
+							config.filePath
+					);
+					discoveryPublished = true;
+				}
 			} else {
 				PictureWallMod.LOGGER.warn("Picture Wall 管理面板启动失败，请检查端口 {} 是否被占用", config.port);
 			}
@@ -71,6 +90,10 @@ public final class PictureWallWebAdmin {
 		if (webServer != null) {
 			webServer.stop();
 			webServer = null;
+		}
+		if (discoveryPublished) {
+			AdminDiscovery.clear(WEB_LOG);
+			discoveryPublished = false;
 		}
 		server = null;
 	}

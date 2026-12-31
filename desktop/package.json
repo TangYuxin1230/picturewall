@@ -1,0 +1,53 @@
+{
+  "name": "picturewall-client",
+  "productName": "Picture Wall",
+  "version": "1.8.0",
+  "description": "Picture Wall singleplayer companion desktop app",
+  "main": "main.js",
+  "author": "TangYuxin1230",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-builder --win dir",
+    "dist": "electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.66.1"
+  },
+  "build": {
+    "appId": "com.rong.picturewall.client",
+    "productName": "Picture Wall",
+    "copyright": "Copyright © 2026 TangYuxin1230",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "electronDist": "node_modules/electron/dist",
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "PictureWall-Client-${version}-win-x64.${ext}"
+    },
+    "portable": {
+      "artifactName": "PictureWall-Client-${version}-win-x64.${ext}",
+      "requestExecutionLevel": "user"
+    }
+  }
+}

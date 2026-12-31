@@ -2,6 +2,14 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "picturewall",
   "compatibility_date": "2026-12-31",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    {
+      "pattern": "picturewall.lhj.cn",
+      "custom_domain": true
+    }
+  ],
   "assets": {
     "directory": "./public",
     "html_handling": "auto-trailing-slash",

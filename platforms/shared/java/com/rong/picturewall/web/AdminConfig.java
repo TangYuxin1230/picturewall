@@ -23,7 +23,7 @@ public final class AdminConfig {
 
   public static AdminConfig load(Path file, Logger logger) {
     AdminConfig config = new AdminConfig();
-    config.filePath = file.toAbsolutePath().toString();
+    config.filePath = file.toAbsolutePath().normalize().toString();
     Properties properties = new Properties();
     boolean changed = !Files.isRegularFile(file);
 
