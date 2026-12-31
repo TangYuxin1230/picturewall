@@ -1,0 +1,13 @@
+{
+  "name": "picturewall-site",
+  "private": true,
+  "version": "1.6.0",
+  "description": "Picture Wall official website (Cloudflare Workers static assets)",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  }
+}

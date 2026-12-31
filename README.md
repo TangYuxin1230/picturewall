@@ -2,6 +2,8 @@
 
 适用于 Minecraft 1.21.1 的多加载器画框项目，支持 Fabric、Forge、NeoForge 模组，以及 Spigot、Paper、Leaf 服务端插件，可把本地图片、动画 GIF 或 MP4 视频显示在游戏世界的墙面上。
 
+官网：<https://picturewall.t20111230.workers.dev>（源码位于 `site/`，使用 Cloudflare Workers 静态资源部署）。
+
 下载：Minecraft 1.21.1 请前往 [v1.6.0 发布页](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.6.0) 下载对应加载器的 JAR：`picturewall-1.6.0.jar`（Fabric）、`picturewall-forge-1.6.0-forge.jar`（Forge）、`picturewall-neoforge-1.6.0-neoforge.jar`（NeoForge）、`picturewall-spigot-1.6.0-spigot.jar`（Spigot/Paper/Leaf）。Minecraft 1.20.1 Fabric 版本请前往 [v1.5.13 发布页](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13) 下载 `picturewall-1.5.13-mc1.20.1.jar`。
 
 ## 合成配方
@@ -66,6 +68,18 @@ gradle -p platforms/spigot build
 
 生成的模组或插件位于各自工程的 `build/libs`。Forge 与 NeoForge 工程会自动内嵌 JCodec；Fabric 工程继续使用仓库原有的 Loom 配置。
 
+### 网站部署
+
+网站源码位于 `site/public`，使用 Wrangler 部署到 Cloudflare Workers 静态资源：
+
+```powershell
+cd site
+npm install
+npx wrangler deploy
+```
+
+本地预览可运行 `npm run dev`。
+
 ## 开源协议
 
 本项目采用 MIT 协议，详见 [LICENSE](./LICENSE)。
@@ -75,6 +89,8 @@ gradle -p platforms/spigot build
 # Picture Wall
 
 A Minecraft 1.21.1 picture-frame project with Fabric, Forge, and NeoForge mods plus a Spigot/Paper/Leaf server plugin. Right-click the frame to choose a local image, animated GIF, or MP4 video, or enter a direct HTTP(S) media URL.
+
+Website: <https://picturewall.t20111230.workers.dev> (source in `site/`, deployed to Cloudflare Workers static assets).
 
 Downloads: get the matching jar from the [v1.6.0 release](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.6.0): `picturewall-1.6.0.jar` for Fabric, `picturewall-forge-1.6.0-forge.jar` for Forge, `picturewall-neoforge-1.6.0-neoforge.jar` for NeoForge, and `picturewall-spigot-1.6.0-spigot.jar` for Spigot/Paper/Leaf. The Minecraft 1.20.1 Fabric build remains available from the [v1.5.13 release](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13) as `picturewall-1.5.13-mc1.20.1.jar`.
 
@@ -123,6 +139,18 @@ gradle -p platforms/spigot build
 ```
 
 The remapped mod jar and loader/plugin jars are created under the respective `build/libs` directories.
+
+### Website deployment
+
+The site source lives in `site/public` and is deployed to Cloudflare Workers static assets with Wrangler:
+
+```powershell
+cd site
+npm install
+npx wrangler deploy
+```
+
+Run `npm run dev` for a local preview.
 
 ## License
 
