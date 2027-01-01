@@ -37,7 +37,7 @@ import java.util.logging.Logger;
 
 public final class PictureWallWebAdmin {
 	private static final Logger WEB_LOG = Logger.getLogger("picturewall-web");
-	private static final String VERSION = "1.8.6";
+	private static final String VERSION = "1.8.7";
 	private static final String PLATFORM = "Fabric";
 	private static volatile AdminWebServer webServer;
 	private static volatile AdminConfig config;
@@ -504,7 +504,7 @@ public final class PictureWallWebAdmin {
 		}
 
 		@Override
-		public AdminTerrain terrain(String world, int minX, int minZ, int maxX, int maxZ, int resolution) {
+		public AdminTerrain terrain(String world, int minX, int minZ, int maxX, int maxZ, int resolution, int requestedStep) {
 			return callOnServer(() -> {
 				MinecraftServer current = server;
 				if (current == null) {
@@ -522,12 +522,14 @@ public final class PictureWallWebAdmin {
 				}
 				int spanX = Math.max(1, maxX - minX + 1);
 				int spanZ = Math.max(1, maxZ - minZ + 1);
-				int step = AdminTerrain.stepFor(spanX, spanZ, resolution);
+				int step = AdminTerrain.effectiveStep(spanX, spanZ, resolution, requestedStep);
 				int columns = AdminTerrain.cellsFor(spanX, step);
 				int rows = AdminTerrain.cellsFor(spanZ, step);
 				int[] heights = new int[columns * rows];
 				int[] colors = new int[columns * rows];
+				String[] biomes = new String[columns * rows];
 				int bottomY = level.getBottomY();
+				int biomeY = Math.max(bottomY + 1, Math.min(bottomY + level.getHeight() - 1, level.getSeaLevel()));
 				for (int row = 0; row < rows; row++) {
 					int z = AdminTerrain.sampleCenter(minZ, row, step);
 					for (int column = 0; column < columns; column++) {
@@ -535,6 +537,7 @@ public final class PictureWallWebAdmin {
 						int index = row * columns + column;
 						heights[index] = AdminTerrain.UNKNOWN_HEIGHT;
 						colors[index] = -1;
+						biomes[index] = biomeId(level, x, biomeY, z);
 						if (!FrameChunks.isLoaded(level, new BlockPos(x, 0, z))) {
 							continue;
 						}
@@ -549,8 +552,17 @@ public final class PictureWallWebAdmin {
 						colors[index] = mapColor == null ? -1 : mapColor.color & 0xFFFFFF;
 					}
 				}
-				return new AdminTerrain(world, minX, minZ, step, columns, rows, heights, colors);
+				return new AdminTerrain(world, minX, minZ, step, columns, rows, heights, colors, biomes);
 			});
+		}
+	}
+
+	private static String biomeId(ServerWorld world, int x, int y, int z) {
+		try {
+			String id = world.getBiome(new BlockPos(x, y, z)).getIdAsString();
+			return id == null || id.isEmpty() ? null : id;
+		} catch (RuntimeException exception) {
+			return null;
 		}
 	}
 }

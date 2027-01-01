@@ -26,11 +26,12 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.block.Biome;
 import org.bukkit.entity.Player;
 
 final class SpigotWebAdmin {
    private static final Logger WEB_LOG = Logger.getLogger("picturewall-web");
-   private static final String VERSION = "1.8.6";
+   private static final String VERSION = "1.8.7";
    private static final String PLATFORM = "Spigot / Paper / Leaf";
    private final PictureWallPlugin plugin;
    private volatile AdminWebServer server;
@@ -297,7 +298,7 @@ final class SpigotWebAdmin {
       }
 
       @Override
-      public AdminTerrain terrain(String worldName, int minX, int minZ, int maxX, int maxZ, int resolution) {
+      public AdminTerrain terrain(String worldName, int minX, int minZ, int maxX, int maxZ, int resolution, int requestedStep) {
          return SpigotWebAdmin.this.callOnMain(() -> {
             World world = Bukkit.getWorld(worldName);
             if (world == null) {
@@ -305,11 +306,12 @@ final class SpigotWebAdmin {
             }
             int spanX = Math.max(1, maxX - minX + 1);
             int spanZ = Math.max(1, maxZ - minZ + 1);
-            int step = AdminTerrain.stepFor(spanX, spanZ, resolution);
+            int step = AdminTerrain.effectiveStep(spanX, spanZ, resolution, requestedStep);
             int columns = AdminTerrain.cellsFor(spanX, step);
             int rows = AdminTerrain.cellsFor(spanZ, step);
             int[] heights = new int[columns * rows];
             int[] colors = new int[columns * rows];
+            String[] biomes = new String[columns * rows];
             for (int row = 0; row < rows; row++) {
                int z = AdminTerrain.sampleCenter(minZ, row, step);
                for (int column = 0; column < columns; column++) {
@@ -317,6 +319,7 @@ final class SpigotWebAdmin {
                   int index = row * columns + column;
                   heights[index] = AdminTerrain.UNKNOWN_HEIGHT;
                   colors[index] = -1;
+                  biomes[index] = biomeId(world, x, z);
                   if (!world.isChunkLoaded(x >> 4, z >> 4)) {
                      continue;
                   }
@@ -333,8 +336,17 @@ final class SpigotWebAdmin {
                   colors[index] = AdminBlockColors.colorFor(name);
                }
             }
-            return new AdminTerrain(worldName, minX, minZ, step, columns, rows, heights, colors);
+            return new AdminTerrain(worldName, minX, minZ, step, columns, rows, heights, colors, biomes);
          });
+      }
+
+      private String biomeId(World world, int x, int z) {
+         try {
+            Biome biome = world.getBiome(x, z);
+            return biome == null ? null : biome.getKey().getKey();
+         } catch (RuntimeException exception) {
+            return null;
+         }
       }
    }
 }

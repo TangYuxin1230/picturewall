@@ -308,9 +308,10 @@ public final class AdminWebServer {
         return;
       }
       int resolution = AdminTerrain.clampResolution(intValue(params, "res", AdminTerrain.DEFAULT_RESOLUTION));
+      int step = AdminTerrain.clampStep(intValue(params, "step", 0));
       AdminTerrain terrain;
       try {
-        terrain = this.source.terrain(world, x0, z0, x1, z1, resolution);
+        terrain = this.source.terrain(world, x0, z0, x1, z1, resolution, step);
       } catch (IllegalArgumentException | IllegalStateException exception) {
         String message = exception.getMessage() == null ? "地形采样失败" : exception.getMessage();
         sendJson(exchange, 400, messageJson(false, message));

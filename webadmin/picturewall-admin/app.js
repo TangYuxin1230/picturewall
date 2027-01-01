@@ -270,8 +270,8 @@
     if (!state) return;
     const server = state.server;
     const panel = state.panel || {};
-    setText("sideVersion", `v${server.version || "1.8.6"}`);
-    setText("serverVersion", server.version || "1.8.6");
+    setText("sideVersion", `v${server.version || "1.8.7"}`);
+    setText("serverVersion", server.version || "1.8.7");
     setText("platformPill", server.platform || "Picture Wall");
     setText("navDisplayCount", String(server.frameCount || (state.displays ? state.displays.length : 0)));
     renderDashboard();
@@ -413,7 +413,7 @@
       : `可直接在上方修改并应用，也可以编辑 <code>config/picturewall-web.properties</code> 后重启服务器生效。`);
 
     const aboutRows = [
-      ["插件 / 模组版本", `v${server.version || "1.8.6"}`],
+      ["插件 / 模组版本", `v${server.version || "1.8.7"}`],
       ["平台", server.platform || "-"],
       ["Minecraft", server.minecraftVersion || "-"],
       ["画框数量", String(server.frameCount)],
@@ -432,15 +432,34 @@
   const MAP_TERRAIN_MIN_SPAN = 64;
   const MAP_TERRAIN_TTL_MS = 45000;
   const MAP_TERRAIN_RETRY_MS = 15000;
-  const mapTerrain = {
-    key: "",
-    world: "",
-    loading: false,
-    requestId: 0,
-    at: 0,
-    failed: false,
-    image: null
+  const MAP_TERRAIN_CACHE_LIMIT = 10;
+  const MAP_TERRAIN_MODES = ["off", "biome", "block"];
+  const mapTerrainCache = new Map();
+  const mapTerrainState = { key: "", active: null, timer: 0 };
+  const BIOME_NAMES = {
+    ocean: "海洋", deep_ocean: "深海", cold_ocean: "冷水海洋", deep_cold_ocean: "冷水深海",
+    frozen_ocean: "冻洋", deep_frozen_ocean: "封冻深海", lukewarm_ocean: "温水海洋", deep_lukewarm_ocean: "温水深海",
+    warm_ocean: "暖水海洋", river: "河流", frozen_river: "冻河",
+    plains: "平原", sunflower_plains: "向日葵平原", meadow: "草甸", snowy_plains: "雪原", ice_spikes: "冰刺之地",
+    beach: "沙滩", snowy_beach: "积雪沙滩", desert: "沙漠", badlands: "恶地", eroded_badlands: "风蚀恶地",
+    wooded_badlands: "疏林恶地", forest: "森林", flower_forest: "繁花森林", birch_forest: "桦木森林",
+    old_growth_birch_forest: "原始桦木森林", dark_forest: "黑森林", taiga: "针叶林", old_growth_pine_taiga: "原始松木针叶林",
+    old_growth_spruce_taiga: "原始云杉针叶林", snowy_taiga: "积雪针叶林", grove: "雪林", snowy_slopes: "积雪山坡",
+    jagged_peaks: "尖峭山峰", frozen_peaks: "冰封山峰", stony_peaks: "裸岩山峰", stony_shore: "石岸",
+    windswept_gravelly_hills: "风袭沙砾丘陵", windswept_hills: "风袭丘陵", windswept_forest: "风袭森林",
+    windswept_savanna: "风袭热带草原", jungle: "丛林", sparse_jungle: "稀疏丛林", bamboo_jungle: "竹林",
+    savanna: "热带草原", savanna_plateau: "热带高原", swamp: "沼泽", mangrove_swamp: "红树林沼泽",
+    cherry_grove: "樱花树林", pale_garden: "苍白之园", lush_caves: "繁茂洞穴", dripstone_caves: "溶洞",
+    deep_dark: "深暗之域", the_void: "虚空", the_end: "末地", end_highlands: "末地高地", end_midlands: "末地内陆",
+    small_end_islands: "末地小型岛屿", end_barrens: "末地荒地", nether_wastes: "下界荒地", crimson_forest: "绯红森林",
+    warped_forest: "诡异森林", soul_sand_valley: "灵魂沙峡谷", basalt_deltas: "玄武岩三角洲"
   };
+
+  function biomeDisplayName(id) {
+    const path = String(id || "").replace(/^[^:]*:/, "").replace(/^[^/]*\//, "");
+    if (BIOME_NAMES[path]) return BIOME_NAMES[path];
+    return path.split("_").map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(" ");
+  }
 
   function mapWorldLabel(world) {
     if (!world) return "未知维度";
@@ -474,7 +493,7 @@
   function ensureMapState() {
     const worlds = mapWorlds();
     if (!mapState) {
-      mapState = { world: null, k: 0, tx: 0, ty: 0, fittedWorld: "", selectedId: null };
+      mapState = { world: null, k: 0, tx: 0, ty: 0, fittedWorld: "", selectedId: null, terrainMode: null };
     }
     if (!mapState.world || !worlds.includes(mapState.world)) {
       mapState.world = worlds[0] || null;
@@ -511,12 +530,19 @@
     return { x0, x1, z0, z1, columns, rows, facing };
   }
 
-  function mapTerrainEnabled() {
+  function mapTerrainMode() {
     const map = ensureMapState();
-    return map.terrain !== false;
+    if (MAP_TERRAIN_MODES.includes(map.terrainMode)) return map.terrainMode;
+    return map.terrain === false ? "off" : "biome";
   }
 
-  function mapTerrainBounds() {
+  function setMapTerrainMode(mode) {
+    const map = ensureMapState();
+    map.terrainMode = MAP_TERRAIN_MODES.includes(mode) ? mode : "biome";
+    map.terrain = map.terrainMode !== "off";
+  }
+
+  function displayTerrainBounds() {
     const displays = mapDisplays();
     if (displays.length === 0) return null;
     let minX = Infinity;
@@ -545,6 +571,37 @@
     return { x0: Math.floor(minX), z0: Math.floor(minZ), x1: Math.ceil(maxX), z1: Math.ceil(maxZ) };
   }
 
+  function viewportTerrainBounds(runtime, map) {
+    const k = Math.max(0.0001, map.k || 1);
+    const xMin = -map.tx / k;
+    const xMax = (runtime.width - map.tx) / k;
+    const zMin = -map.ty / k;
+    const zMax = (runtime.height - map.ty) / k;
+    const padX = Math.max(8, (xMax - xMin) * 0.12);
+    const padZ = Math.max(8, (zMax - zMin) * 0.12);
+    const minX = xMin - padX;
+    const maxX = xMax + padX;
+    const minZ = zMin - padZ;
+    const maxZ = zMax + padZ;
+    const spanX = Math.max(1, maxX - minX);
+    const spanZ = Math.max(1, maxZ - minZ);
+    let step = 1;
+    while (Math.max(spanX, spanZ) / step > 128 && step < 32) step *= 2;
+    const limit = Math.min(128, Math.floor(4096 / step));
+    const columns = Math.min(limit, Math.max(1, Math.ceil(spanX / step) + 1));
+    const rows = Math.min(limit, Math.max(1, Math.ceil(spanZ / step) + 1));
+    const x0 = Math.floor(minX / step) * step;
+    const z0 = Math.floor(minZ / step) * step;
+    return {
+      x0,
+      z0,
+      x1: x0 + columns * step - 1,
+      z1: z0 + rows * step - 1,
+      step,
+      resolution: Math.max(8, Math.min(128, Math.max(columns, rows)))
+    };
+  }
+
   function decodeTerrainBytes(text) {
     const binary = atob(String(text || ""));
     const bytes = new Uint8Array(binary.length);
@@ -554,7 +611,7 @@
     return bytes;
   }
 
-  function buildTerrainCanvas(data) {
+  function buildTerrainCanvas(data, mode) {
     const columns = Number(data.columns) || 0;
     const rows = Number(data.rows) || 0;
     const step = Math.max(1, Number(data.step) || 1);
@@ -562,10 +619,24 @@
     const cells = columns * rows;
     const heightBytes = decodeTerrainBytes(data.heights);
     const colorBytes = decodeTerrainBytes(data.colors);
-    if (heightBytes.length < cells * 2 || colorBytes.length < cells * 3) return null;
+    const biomeBytes = decodeTerrainBytes(data.biomeIndex);
+    const palette = Array.isArray(data.biomes) ? data.biomes.map((entry) => {
+      const color = Number(entry && entry.color) || 0;
+      return {
+        id: String((entry && entry.id) || ""),
+        rgb: [(color >> 16) & 0xFF, (color >> 8) & 0xFF, color & 0xFF]
+      };
+    }) : [];
+    const hasHeights = heightBytes.length >= cells * 2;
+    const hasColors = colorBytes.length >= cells * 3;
+    const hasBiomes = biomeBytes.length >= cells && palette.length > 0;
+    const useBiome = mode === "biome" && hasBiomes;
+    if (!useBiome && !hasColors) return null;
     const heights = new Int16Array(cells);
-    for (let index = 0; index < cells; index += 1) {
-      heights[index] = ((heightBytes[index * 2] | (heightBytes[index * 2 + 1] << 8)) << 16) >> 16;
+    if (hasHeights) {
+      for (let index = 0; index < cells; index += 1) {
+        heights[index] = ((heightBytes[index * 2] | (heightBytes[index * 2 + 1] << 8)) << 16) >> 16;
+      }
     }
     const unknownHeight = -32768;
     const heightAt = (column, row) => heights[
@@ -577,101 +648,182 @@
     const context = canvas.getContext("2d");
     const pixels = context.createImageData(columns, rows);
     const data8 = pixels.data;
+    const counts = new Map();
     for (let row = 0; row < rows; row += 1) {
       for (let column = 0; column < columns; column += 1) {
         const index = row * columns + column;
         const offset = index * 4;
-        const height = heights[index];
-        if (height === unknownHeight) {
-          data8[offset + 3] = 0;
-          continue;
+        let red;
+        let green;
+        let blue;
+        if (useBiome) {
+          const slot = biomeBytes[index];
+          const entry = slot === 255 ? null : palette[slot];
+          if (!entry) {
+            data8[offset + 3] = 0;
+            continue;
+          }
+          red = entry.rgb[0];
+          green = entry.rgb[1];
+          blue = entry.rgb[2];
+          counts.set(slot, (counts.get(slot) || 0) + 1);
+        } else {
+          if (hasHeights && heights[index] === unknownHeight) {
+            data8[offset + 3] = 0;
+            continue;
+          }
+          red = colorBytes[index * 3];
+          green = colorBytes[index * 3 + 1];
+          blue = colorBytes[index * 3 + 2];
         }
-        const left = heightAt(column - 1, row) === unknownHeight ? height : heightAt(column - 1, row);
-        const right = heightAt(column + 1, row) === unknownHeight ? height : heightAt(column + 1, row);
-        const up = heightAt(column, row - 1) === unknownHeight ? height : heightAt(column, row - 1);
-        const down = heightAt(column, row + 1) === unknownHeight ? height : heightAt(column, row + 1);
-        const slopeX = (right - left) / (2 * step);
-        const slopeZ = (down - up) / (2 * step);
-        const rawShade = (1 + slopeX + slopeZ) / Math.sqrt(1 + slopeX * slopeX + slopeZ * slopeZ);
-        const shade = Math.max(0.72, Math.min(1.32, 1 + (rawShade - 1) * 0.55));
-        data8[offset] = Math.max(0, Math.min(255, Math.round(colorBytes[index * 3] * shade)));
-        data8[offset + 1] = Math.max(0, Math.min(255, Math.round(colorBytes[index * 3 + 1] * shade)));
-        data8[offset + 2] = Math.max(0, Math.min(255, Math.round(colorBytes[index * 3 + 2] * shade)));
+        let shade = 1;
+        if (hasHeights && heights[index] !== unknownHeight) {
+          const height = heights[index];
+          const left = heightAt(column - 1, row) === unknownHeight ? height : heightAt(column - 1, row);
+          const right = heightAt(column + 1, row) === unknownHeight ? height : heightAt(column + 1, row);
+          const up = heightAt(column, row - 1) === unknownHeight ? height : heightAt(column, row - 1);
+          const down = heightAt(column, row + 1) === unknownHeight ? height : heightAt(column, row + 1);
+          const slopeX = (right - left) / (2 * step);
+          const slopeZ = (down - up) / (2 * step);
+          const rawShade = (1 + slopeX + slopeZ) / Math.sqrt(1 + slopeX * slopeX + slopeZ * slopeZ);
+          shade = Math.max(0.72, Math.min(1.32, 1 + (rawShade - 1) * 0.55));
+        }
+        data8[offset] = Math.max(0, Math.min(255, Math.round(red * shade)));
+        data8[offset + 1] = Math.max(0, Math.min(255, Math.round(green * shade)));
+        data8[offset + 2] = Math.max(0, Math.min(255, Math.round(blue * shade)));
         data8[offset + 3] = 255;
       }
     }
     context.putImageData(pixels, 0, 0);
+    const biomeCounts = [...counts.entries()]
+      .map(([slot, count]) => ({
+        id: palette[slot].id,
+        color: `rgb(${palette[slot].rgb[0]}, ${palette[slot].rgb[1]}, ${palette[slot].rgb[2]})`,
+        count
+      }))
+      .sort((left, right) => right.count - left.count);
     return {
       canvas,
       originX: Number(data.originX) || 0,
       originZ: Number(data.originZ) || 0,
       step,
       columns,
-      rows
+      rows,
+      useBiome,
+      biomeCounts
     };
   }
 
+  function terrainCacheKey(mode, world, bounds) {
+    return `${mode}|${world}|${bounds.x0}|${bounds.z0}|${bounds.x1}|${bounds.z1}|${bounds.step || 0}`;
+  }
+
   function mapTerrainStatusText() {
-    if (!mapTerrainEnabled()) return "地形已关闭";
-    if (mapTerrain.loading) return "正在加载地形…";
-    if (mapTerrain.failed) return "地形不可用";
-    if (mapTerrain.image && mapTerrain.world === ((mapState && mapState.world) || "")) {
-      return `地形 ${mapTerrain.image.columns}×${mapTerrain.image.rows} · 每格 ${mapTerrain.image.step} 格`;
+    const mode = mapTerrainMode();
+    if (mode === "off") return "地形已关闭";
+    const world = (mapState && mapState.world) || "";
+    const active = mapTerrainState.active;
+    if (active && active.image && active.world === world && active.mode === mode) {
+      const label = active.image.useBiome ? "群系" : "地形";
+      return `${label} ${active.image.columns}×${active.image.rows} · 每格 ${active.image.step} 格`;
     }
-    return "等待地形数据…";
+    const pending = mapTerrainCache.get(mapTerrainState.key);
+    if (pending && pending.failed) return "地形不可用";
+    return "正在加载地形…";
+  }
+
+  function renderMapBiomeLegend() {
+    const container = $("mapBiomeLegend");
+    if (!container) return;
+    const world = (mapState && mapState.world) || "";
+    const active = mapTerrainState.active;
+    const available = mapTerrainMode() === "biome" && active && active.image && active.world === world
+      && active.image.biomeCounts && active.image.biomeCounts.length > 0;
+    const html = available
+      ? active.image.biomeCounts.slice(0, 8).map((item) =>
+        `<span class="map-legend-item"><i class="map-swatch" style="background:${item.color}"></i>${escapeHtml(biomeDisplayName(item.id))}</span>`
+      ).join("")
+      : "";
+    if (container.innerHTML !== html) container.innerHTML = html;
   }
 
   function updateMapTerrainStatus() {
     const element = $("mapTerrainStatus");
     if (element) element.textContent = mapTerrainStatusText();
-    const button = $("mapTerrain");
-    if (button) {
-      const enabled = mapTerrainEnabled();
-      button.classList.toggle("btn-primary", enabled);
-      button.classList.toggle("btn-subtle", !enabled);
-    }
+    document.querySelectorAll("#mapTerrainModes button").forEach((button) => {
+      button.classList.toggle("active", button.getAttribute("data-mode") === mapTerrainMode());
+    });
+    renderMapBiomeLegend();
+  }
+
+  function scheduleMapTerrainRefresh(delay) {
+    if (mapTerrainState.timer) clearTimeout(mapTerrainState.timer);
+    mapTerrainState.timer = setTimeout(() => {
+      mapTerrainState.timer = 0;
+      ensureMapTerrain();
+    }, typeof delay === "number" ? delay : 180);
   }
 
   function ensureMapTerrain() {
-    if (!state || currentRoute !== "map") return;
+    if (!state || currentRoute !== "map" || !mapRuntime) return;
     const map = ensureMapState();
+    const mode = mapTerrainMode();
     const world = map.world || "";
-    if (!world || !mapTerrainEnabled()) return;
-    const bounds = mapTerrainBounds();
-    if (!bounds) return;
-    const key = `${world}|${bounds.x0}|${bounds.z0}|${bounds.x1}|${bounds.z1}`;
-    if (mapTerrain.key !== key) {
-      mapTerrain.requestId += 1;
-      mapTerrain.key = key;
-      mapTerrain.world = world;
-      mapTerrain.loading = false;
-      mapTerrain.at = 0;
-      mapTerrain.failed = false;
-      mapTerrain.image = null;
+    if (mode === "off" || !world) {
+      updateMapTerrainStatus();
+      return;
     }
-    if (mapTerrain.loading) return;
-    const freshFor = mapTerrain.failed ? MAP_TERRAIN_RETRY_MS : MAP_TERRAIN_TTL_MS;
-    if (mapTerrain.at && Date.now() - mapTerrain.at < freshFor) return;
-    mapTerrain.loading = true;
-    mapTerrain.at = Date.now();
-    const requestId = mapTerrain.requestId;
-    const query = `world=${encodeURIComponent(world)}&x0=${bounds.x0}&z0=${bounds.z0}&x1=${bounds.x1}&z1=${bounds.z1}&res=${MAP_TERRAIN_RESOLUTION}`;
+    const bounds = mode === "biome" ? viewportTerrainBounds(mapRuntime, map) : displayTerrainBounds();
+    if (!bounds) {
+      updateMapTerrainStatus();
+      return;
+    }
+    const key = terrainCacheKey(mode, world, bounds);
+    mapTerrainState.key = key;
+    let entry = mapTerrainCache.get(key);
+    if (entry && entry.image) {
+      mapTerrainState.active = entry;
+      updateMapTerrainStatus();
+      requestMapDraw();
+      if (Date.now() - (entry.at || 0) < MAP_TERRAIN_TTL_MS) return;
+    } else if (entry && entry.loading) {
+      updateMapTerrainStatus();
+      return;
+    } else if (entry && entry.failed && Date.now() - (entry.at || 0) < MAP_TERRAIN_RETRY_MS) {
+      updateMapTerrainStatus();
+      return;
+    }
+    if (!entry) {
+      entry = { key, mode, world, loading: true, at: Date.now(), failed: false, image: null };
+      mapTerrainCache.set(key, entry);
+      while (mapTerrainCache.size > MAP_TERRAIN_CACHE_LIMIT) {
+        const oldestKey = mapTerrainCache.keys().next().value;
+        if (oldestKey === key) break;
+        mapTerrainCache.delete(oldestKey);
+      }
+    } else {
+      entry.loading = true;
+      entry.failed = false;
+      entry.at = Date.now();
+    }
+    const resolution = bounds.resolution || MAP_TERRAIN_RESOLUTION;
+    const query = `world=${encodeURIComponent(world)}&x0=${bounds.x0}&z0=${bounds.z0}&x1=${bounds.x1}&z1=${bounds.z1}&res=${resolution}${bounds.step ? `&step=${bounds.step}` : ""}`;
     updateMapTerrainStatus();
     api(`/api/terrain?${query}`).then((data) => {
-      if (requestId !== mapTerrain.requestId) return;
-      mapTerrain.loading = false;
-      mapTerrain.at = Date.now();
-      mapTerrain.failed = false;
-      mapTerrain.image = buildTerrainCanvas(data);
-      updateMapTerrainStatus();
+      entry.loading = false;
+      entry.at = Date.now();
+      entry.failed = false;
+      entry.image = buildTerrainCanvas(data, mode);
+      if (mapTerrainState.key === key) {
+        if (entry.image) mapTerrainState.active = entry;
+        updateMapTerrainStatus();
+      }
       requestMapDraw();
     }).catch(() => {
-      if (requestId !== mapTerrain.requestId) return;
-      mapTerrain.loading = false;
-      mapTerrain.at = Date.now();
-      mapTerrain.failed = true;
-      updateMapTerrainStatus();
-      requestMapDraw();
+      entry.loading = false;
+      entry.at = Date.now();
+      entry.failed = true;
+      if (mapTerrainState.key === key) updateMapTerrainStatus();
     });
   }
 
@@ -683,6 +835,11 @@
     setHtml("mapWorldTabs", worlds.length === 0
       ? '<span class="map-world-empty">暂无维度</span>'
       : worlds.map((world) => `<button class="${world === map.world ? "active" : ""}" type="button" data-action="map-world" data-world="${escapeHtml(world)}">${escapeHtml(mapWorldLabel(world))}</button>`).join(""));
+    const terrainMode = mapTerrainMode();
+    const terrainLabels = { off: "关闭", biome: "群系", block: "方块" };
+    setHtml("mapTerrainModes", MAP_TERRAIN_MODES.map((mode) =>
+      `<button class="${mode === terrainMode ? "active" : ""}" type="button" data-action="map-terrain-mode" data-mode="${mode}" title="${mode === "biome" ? "像种子地图一样按生物群系着色（未加载区块同样可见）" : mode === "block" ? "按实际顶部方块地图颜色着色（仅已加载区块）" : "不绘制地形"}">${terrainLabels[mode]}</button>`
+    ).join(""));
     const withImage = displays.filter((display) => display.hasImage).length;
     setText("mapSummary", `${displays.length} 个布局组 · ${withImage} 个已设置`);
     const empty = $("mapEmpty");
@@ -736,7 +893,10 @@
     map.tx = width / 2 - ((minX + maxX) / 2) * map.k;
     map.ty = height / 2 - ((minZ + maxZ) / 2) * map.k;
     map.fittedWorld = map.world || "";
-    if (redraw) requestMapDraw();
+    if (redraw) {
+      requestMapDraw();
+      scheduleMapTerrainRefresh();
+    }
   }
 
   function zoomMap(factor) {
@@ -749,6 +909,7 @@
     map.ty = cy - (cy - map.ty) * (k / map.k);
     map.k = k;
     requestMapDraw();
+    scheduleMapTerrainRefresh();
   }
 
   function requestMapDraw() {
@@ -819,9 +980,12 @@
     const zMin = -ty / k;
     const zMax = (height - ty) / k;
 
-    const terrainVisible = mapState.terrain !== false && mapTerrain.image && mapTerrain.world === (mapState.world || "");
+    const terrainMode = mapTerrainMode();
+    const activeTerrain = mapTerrainState.active;
+    const terrainVisible = terrainMode !== "off" && activeTerrain && activeTerrain.image
+      && activeTerrain.world === (mapState.world || "") && activeTerrain.mode === terrainMode;
     if (terrainVisible) {
-      const image = mapTerrain.image;
+      const image = activeTerrain.image;
       ctx.save();
       ctx.imageSmoothingEnabled = true;
       ctx.globalAlpha = 0.96;
@@ -1040,6 +1204,7 @@
       map.ty = cy - (cy - map.ty) * (k / map.k);
       map.k = k;
       requestMapDraw();
+      scheduleMapTerrainRefresh();
     }, { passive: false });
 
     canvas.addEventListener("pointerdown", (event) => {
@@ -1087,7 +1252,10 @@
       } catch (error) {
         // pointer capture already released
       }
-      if (runtime.moved) return;
+      if (runtime.moved) {
+        scheduleMapTerrainRefresh();
+        return;
+      }
       const hit = mapHitTest(runtime, event.clientX, event.clientY);
       if (hit) {
         const map = ensureMapState();
@@ -1397,13 +1565,6 @@
     $("mapZoomIn").addEventListener("click", () => zoomMap(1.35));
     $("mapZoomOut").addEventListener("click", () => zoomMap(1 / 1.35));
     $("mapFit").addEventListener("click", () => fitMapToDisplays(true));
-    $("mapTerrain").addEventListener("click", () => {
-      const map = ensureMapState();
-      map.terrain = map.terrain === false;
-      updateMapTerrainStatus();
-      ensureMapTerrain();
-      requestMapDraw();
-    });
     window.addEventListener("resize", () => {
       if (mapRuntime && currentRoute === "map") {
         resizeMapCanvas();
@@ -1468,6 +1629,12 @@
           map.fittedWorld = "";
           map.selectedId = null;
           renderMap(true);
+        }
+        if (action === "map-terrain-mode") {
+          setMapTerrainMode(actionElement.getAttribute("data-mode"));
+          updateMapTerrainStatus();
+          ensureMapTerrain();
+          requestMapDraw();
         }
         return;
       }

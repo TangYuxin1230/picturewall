@@ -3011,6 +3011,29 @@ input[type="range"]::-webkit-slider-thumb {
   border: 1px dashed rgba(148, 141, 132, 0.7);
 }
 
+.map-terrain-modes {
+  flex: 0 0 auto;
+}
+
+.map-biome-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  min-height: 18px;
+  margin-bottom: 12px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.map-biome-legend:empty {
+  display: none;
+}
+
+.map-biome-legend .map-swatch {
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+
 .map-stage {
   position: relative;
   height: calc(100vh - 300px);

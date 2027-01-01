@@ -16,6 +16,10 @@ public interface AdminPanelSource {
   }
 
   default AdminTerrain terrain(String world, int minX, int minZ, int maxX, int maxZ, int resolution) {
+    return terrain(world, minX, minZ, maxX, maxZ, resolution, 0);
+  }
+
+  default AdminTerrain terrain(String world, int minX, int minZ, int maxX, int maxZ, int resolution, int step) {
     return null;
   }
 
