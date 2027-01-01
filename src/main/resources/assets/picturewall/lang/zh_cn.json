@@ -51,4 +51,6 @@
   "picturewall.link.too_large": "连接组最多支持 512 个展示框",
   "picturewall.link.image_conflict": "两组已有不同图片，请先统一图片和裁剪设置再连接",
   "picturewall.link.connected": "已连接展示框（共 %s 个），图片设置已同步"
+,
+  "picturewall.server_missing": "该服务器未安装 PictureWall 模组，已隐藏创造模式物品栏中的模组物品以避免掉线；请改用服务端插件（/picturewall）"
 }

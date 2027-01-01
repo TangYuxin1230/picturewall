@@ -22,9 +22,9 @@ Picture Wall 单机存档桌面客户端（Windows x64 安装版 / 便携版）�
 
 ## 使用
 
-1. 在 Minecraft 1.21.1 单机实例中安装 Picture Wall 1.8.7 模组（Fabric / Forge / NeoForge）。
+1. 在 Minecraft 1.21.1 单机实例中安装 Picture Wall 1.8.8 模组（Fabric / Forge / NeoForge）。
 2. 启动游戏并进入单机存档。
-3. 运行 `PictureWall-Client-Setup-1.8.7-win-x64.exe` 安装并启动（也提供便携版 `PictureWall-Client-Portable-1.8.7-win-x64.exe`），客户端会通过桥接文件或端口扫描自动连接并进入总览。若修改了管理端口，可在「设置 → 扫描端口 / 范围」中填写对应端口或范围（如 `9000` 或 `8765-8775,9000`）。旧版模组若未提供 `/api/bridge`，客户端会提示填写访问令牌，输入一次后自动记住。
+3. 运行 `PictureWall-Client-Setup-1.8.8-win-x64.exe` 安装并启动（也提供便携版 `PictureWall-Client-Portable-1.8.8-win-x64.exe`），客户端会通过桥接文件或端口扫描自动连接并进入总览。若修改了管理端口，可在「设置 → 扫描端口 / 范围」中填写对应端口或范围（如 `9000` 或 `8765-8775,9000`）。旧版模组若未提供 `/api/bridge`，客户端会提示填写访问令牌，输入一次后自动记住。
 
 没有自动发现时，可点击「选择游戏目录」选中包含 `config/picturewall-web.properties` 的 Minecraft 目录，或包含 `plugins/PictureWall/config.yml` 的服务器目录，或手动填写配置文件中的 `host`、`port`、`token`（也可直接粘贴 `地址:端口#令牌`）。
 

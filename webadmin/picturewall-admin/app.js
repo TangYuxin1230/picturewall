@@ -270,8 +270,8 @@
     if (!state) return;
     const server = state.server;
     const panel = state.panel || {};
-    setText("sideVersion", `v${server.version || "1.8.7"}`);
-    setText("serverVersion", server.version || "1.8.7");
+    setText("sideVersion", `v${server.version || "1.8.8"}`);
+    setText("serverVersion", server.version || "1.8.8");
     setText("platformPill", server.platform || "Picture Wall");
     setText("navDisplayCount", String(server.frameCount || (state.displays ? state.displays.length : 0)));
     renderDashboard();
@@ -413,7 +413,7 @@
       : `可直接在上方修改并应用，也可以编辑 <code>config/picturewall-web.properties</code> 后重启服务器生效。`);
 
     const aboutRows = [
-      ["插件 / 模组版本", `v${server.version || "1.8.7"}`],
+      ["插件 / 模组版本", `v${server.version || "1.8.8"}`],
       ["平台", server.platform || "-"],
       ["Minecraft", server.minecraftVersion || "-"],
       ["画框数量", String(server.frameCount)],

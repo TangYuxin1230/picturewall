@@ -47,6 +47,9 @@ public class PictureWallMod implements ModInitializer {
 	@Override
 	public void onInitialize() {
 		ItemGroupEvents.modifyEntriesEvent(ItemGroups.FUNCTIONAL).register(entries -> {
+			if (!CreativeTabGate.isServerCompatible()) {
+				return;
+			}
 			entries.add(PICTURE_FRAME_ITEM);
 			entries.add(FRAME_LINKER);
 		});

@@ -4,12 +4,18 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -18,12 +24,17 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.ItemFrame;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ShapedRecipe;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.util.Vector;
 
 public final class PictureWallPlugin extends JavaPlugin {
    private final Map<UUID, PictureDisplay> displays = new ConcurrentHashMap<>();
    private final Map<UUID, UUID> frameToDisplay = new ConcurrentHashMap<>();
+   private final Map<UUID, LinkedHashSet<UUID>> selections = new ConcurrentHashMap<>();
+   private final PictureWallItems items = new PictureWallItems(this);
+   private final List<NamespacedKey> recipeKeys = new ArrayList<>();
+   private boolean craftingEnabled = true;
    private int maxColumns = 4;
    private int maxRows = 4;
    private int maxFrames = 200;
@@ -47,12 +58,15 @@ public final class PictureWallPlugin extends JavaPlugin {
       if (this.getCommand("picturewall") != null) {
          this.getCommand("picturewall").setExecutor(command);
       }
+      Bukkit.getPluginManager().registerEvents(new PictureWallLinkerListener(this), this);
+      this.registerRecipes();
       this.restartWebPanel();
       Bukkit.getScheduler().runTaskLater(this, this::restoreDisplays, 20L);
    }
 
    @Override
    public void onDisable() {
+      this.unregisterRecipes();
       if (this.webAdmin != null) {
          this.webAdmin.stop();
          this.webAdmin = null;
@@ -63,10 +77,54 @@ public final class PictureWallPlugin extends JavaPlugin {
       }
       this.displays.clear();
       this.frameToDisplay.clear();
+      this.selections.clear();
+   }
+
+   PictureWallItems items() {
+      return this.items;
+   }
+
+   boolean isCraftingEnabled() {
+      return this.craftingEnabled;
+   }
+
+   /** Registers the plugin's own recipes so survival players can craft the frame and linker without the mod. */
+   private void registerRecipes() {
+      this.unregisterRecipes();
+      if (!this.craftingEnabled) {
+         this.getLogger().info("PictureWall crafting recipes are disabled in config.yml");
+         return;
+      }
+      NamespacedKey frameKey = new NamespacedKey(this, "picture_frame");
+      ShapedRecipe frame = new ShapedRecipe(frameKey, this.items.frame());
+      frame.shape("SSS", "SPS", "SSS");
+      frame.setIngredient('S', Material.STICK);
+      frame.setIngredient('P', Material.GLASS_PANE);
+      if (Bukkit.addRecipe(frame)) {
+         this.recipeKeys.add(frameKey);
+      }
+      NamespacedKey linkerKey = new NamespacedKey(this, "frame_linker");
+      ShapedRecipe linker = new ShapedRecipe(linkerKey, this.items.linker());
+      linker.shape(" IR", "S I", " S ");
+      linker.setIngredient('I', Material.IRON_INGOT);
+      linker.setIngredient('R', Material.REDSTONE);
+      linker.setIngredient('S', Material.STICK);
+      if (Bukkit.addRecipe(linker)) {
+         this.recipeKeys.add(linkerKey);
+      }
+      this.getLogger().info("Registered " + this.recipeKeys.size() + " crafting recipes for the frame and linker");
+   }
+
+   private void unregisterRecipes() {
+      for (NamespacedKey key : this.recipeKeys) {
+         Bukkit.removeRecipe(key);
+      }
+      this.recipeKeys.clear();
    }
 
    void reloadSettings() {
       this.reloadConfig();
+      this.craftingEnabled = this.getConfig().getBoolean("crafting.enabled", true);
       this.maxColumns = Math.max(1, this.getConfig().getInt("max-columns", 4));
       this.maxRows = Math.max(1, this.getConfig().getInt("max-rows", 4));
       this.maxFrames = Math.max(1, this.getConfig().getInt("max-frames", 200));
@@ -95,6 +153,7 @@ public final class PictureWallPlugin extends JavaPlugin {
 
    void reloadAll() {
       this.reloadSettings();
+      this.registerRecipes();
       this.restartWebPanel();
    }
 
@@ -196,7 +255,14 @@ public final class PictureWallPlugin extends JavaPlugin {
    }
 
    void setDisplay(Player player, String source, int columns, int rows) {
-      if (columns < 1 || rows < 1 || columns > this.maxColumns || rows > this.maxRows) {
+      LinkedHashSet<UUID> selected = this.selections.get(player.getUniqueId());
+      if (selected != null && !selected.isEmpty()) {
+         this.setSelectionDisplay(player, source, columns, rows, selected);
+         return;
+      }
+      columns = Math.max(1, columns);
+      rows = Math.max(1, rows);
+      if (columns > this.maxColumns || rows > this.maxRows) {
          player.sendMessage("§cSize must be between 1x1 and " + this.maxColumns + "x" + this.maxRows);
          return;
       }
@@ -215,18 +281,11 @@ public final class PictureWallPlugin extends JavaPlugin {
          return;
       }
 
-      UUID existingId = this.frameToDisplay.get(base.getUniqueId());
-      if (existingId != null) {
-         PictureDisplay existing = this.displays.get(existingId);
-         if (existing != null) {
-            this.removeDisplay(existing, base);
-         }
-      }
-
       BlockFace right = rightOf(facing);
       Block baseBlock = base.getLocation().getBlock();
       Location origin = baseBlock.getLocation();
       List<ItemFrame> frames = new ArrayList<>();
+      List<ItemFrame> spawned = new ArrayList<>();
       frames.add(base);
       for (int row = 0; row < rows; row++) {
          for (int column = 0; column < columns; column++) {
@@ -234,8 +293,13 @@ public final class PictureWallPlugin extends JavaPlugin {
                continue;
             }
             Block block = baseBlock.getRelative(right, column).getRelative(BlockFace.UP, row);
+            ItemFrame placed = this.findFrameAt(block, facing);
+            if (placed != null) {
+               frames.add(placed);
+               continue;
+            }
             if (!block.getType().isAir() || !block.getRelative(facing.getOppositeFace()).getType().isSolid()) {
-               this.cleanupSpawnedFrames(frames, base);
+               this.cleanupSpawnedFrames(spawned);
                player.sendMessage("§cNot enough free wall space for a " + columns + "x" + rows + " display");
                return;
             }
@@ -251,15 +315,137 @@ public final class PictureWallPlugin extends JavaPlugin {
                frame = null;
             }
             if (frame == null) {
-               this.cleanupSpawnedFrames(frames, base);
+               this.cleanupSpawnedFrames(spawned);
                player.sendMessage("§cCould not place an item frame at " + block.getX() + ", " + block.getY() + ", " + block.getZ());
                return;
             }
             frames.add(frame);
+            spawned.add(frame);
          }
       }
+      this.detachDisplaysOf(frames);
       player.sendMessage("§7Downloading image...");
-      this.loadAndAttach(player, base, frames, source, columns, rows, origin, facing, UUID.randomUUID());
+      this.loadAndAttach(player, base, frames, spawned, source, columns, rows, origin, facing, UUID.randomUUID());
+   }
+
+   /** Builds a display out of the item frames the player picked with the linker. */
+   private void setSelectionDisplay(Player player, String source, int requestedColumns, int requestedRows, Set<UUID> selected) {
+      List<ItemFrame> picked = new ArrayList<>();
+      for (UUID frameId : selected) {
+         Entity entity = Bukkit.getEntity(frameId);
+         if (entity instanceof ItemFrame frame && frame.isValid()) {
+            picked.add(frame);
+         }
+      }
+      if (picked.isEmpty()) {
+         this.selections.remove(player.getUniqueId());
+         player.sendMessage("§cThe selected item frames are no longer available");
+         return;
+      }
+      BlockFace facing = picked.get(0).getFacing();
+      if (facing == BlockFace.UP || facing == BlockFace.DOWN || facing == BlockFace.SELF) {
+         player.sendMessage("§cThe selected item frames must be on a horizontal wall");
+         return;
+      }
+      BlockFace right = rightOf(facing);
+      Block baseBlock = picked.get(0).getLocation().getBlock();
+      Map<String, ItemFrame> cells = new HashMap<>();
+      int minColumn = Integer.MAX_VALUE;
+      int maxColumn = Integer.MIN_VALUE;
+      int minRow = Integer.MAX_VALUE;
+      int maxRow = Integer.MIN_VALUE;
+      for (ItemFrame frame : picked) {
+         if (frame.getFacing() != facing) {
+            player.sendMessage("§cAll selected item frames must face the same direction");
+            return;
+         }
+         Block block = frame.getLocation().getBlock();
+         int column = (block.getX() - baseBlock.getX()) * right.getModX() + (block.getZ() - baseBlock.getZ()) * right.getModZ();
+         int row = block.getY() - baseBlock.getY();
+         cells.put(column + "," + row, frame);
+         minColumn = Math.min(minColumn, column);
+         maxColumn = Math.max(maxColumn, column);
+         minRow = Math.min(minRow, row);
+         maxRow = Math.max(maxRow, row);
+      }
+      int columns = maxColumn - minColumn + 1;
+      int rows = maxRow - minRow + 1;
+      if (columns * rows != picked.size()) {
+         player.sendMessage("§cThe selected item frames must form a solid rectangle");
+         return;
+      }
+      if (columns > this.maxColumns || rows > this.maxRows) {
+         player.sendMessage("§cSize must be between 1x1 and " + this.maxColumns + "x" + this.maxRows);
+         return;
+      }
+      if (columns * rows > this.maxTotalMaps) {
+         player.sendMessage("§cThis display needs more maps than the server allows");
+         return;
+      }
+      if ((requestedColumns > 0 && requestedColumns != columns) || (requestedRows > 0 && requestedRows != rows)) {
+         player.sendMessage("§cThe selection is " + columns + "x" + rows + "; omit the size or match it");
+         return;
+      }
+      List<ItemFrame> ordered = new ArrayList<>(picked.size());
+      for (int row = minRow; row <= maxRow; row++) {
+         for (int column = minColumn; column <= maxColumn; column++) {
+            ordered.add(cells.get(column + "," + row));
+         }
+      }
+      ItemFrame base = ordered.get(0);
+      this.selections.remove(player.getUniqueId());
+      this.detachDisplaysOf(ordered);
+      player.sendMessage("§7Downloading image...");
+      this.loadAndAttach(
+         player, base, ordered, List.of(), source, columns, rows, base.getLocation().getBlock().getLocation(), facing, UUID.randomUUID()
+      );
+   }
+
+   /** Stops displays that already own one of the given frames, keeping the frames themselves. */
+   private void detachDisplaysOf(List<ItemFrame> frames) {
+      Set<UUID> keepIds = new HashSet<>();
+      for (ItemFrame frame : frames) {
+         keepIds.add(frame.getUniqueId());
+      }
+      Set<UUID> displayIds = new HashSet<>();
+      for (ItemFrame frame : frames) {
+         UUID displayId = this.frameToDisplay.get(frame.getUniqueId());
+         if (displayId != null) {
+            displayIds.add(displayId);
+         }
+      }
+      for (UUID displayId : displayIds) {
+         PictureDisplay existing = this.displays.get(displayId);
+         if (existing != null) {
+            this.removeDisplayKeeping(existing, keepIds);
+         }
+      }
+   }
+
+   void toggleFrameSelection(Player player, ItemFrame frame) {
+      LinkedHashSet<UUID> selection = this.selections.computeIfAbsent(player.getUniqueId(), key -> new LinkedHashSet<>());
+      boolean removed = selection.remove(frame.getUniqueId());
+      if (!removed) {
+         if (selection.size() >= this.maxFrames) {
+            player.sendMessage("§cA selection can contain at most " + this.maxFrames + " item frames");
+            return;
+         }
+         selection.add(frame.getUniqueId());
+      }
+      if (selection.isEmpty()) {
+         this.selections.remove(player.getUniqueId());
+         player.sendMessage("§7PictureWall selection cleared");
+         return;
+      }
+      player.sendMessage(
+         (removed ? "§eFrame removed from selection: §f" : "§aFrame selected: §f")
+            + selection.size()
+            + " §7frame(s) selected. Run §f/picturewall set <url> §7when the rectangle is complete"
+      );
+   }
+
+   void clearSelection(UUID playerId) {
+      this.selections.remove(playerId);
    }
 
    private static BlockFace rightOf(BlockFace facing) {
@@ -272,9 +458,9 @@ public final class PictureWallPlugin extends JavaPlugin {
       };
    }
 
-   private void cleanupSpawnedFrames(List<ItemFrame> frames, ItemFrame base) {
-      for (ItemFrame frame : frames) {
-         if (frame != base && frame != null && frame.isValid()) {
+   private void cleanupSpawnedFrames(List<ItemFrame> spawned) {
+      for (ItemFrame frame : spawned) {
+         if (frame != null && frame.isValid()) {
             frame.remove();
          }
       }
@@ -284,6 +470,7 @@ public final class PictureWallPlugin extends JavaPlugin {
       Player player,
       ItemFrame base,
       List<ItemFrame> frames,
+      List<ItemFrame> spawned,
       String source,
       int columns,
       int rows,
@@ -292,6 +479,7 @@ public final class PictureWallPlugin extends JavaPlugin {
       UUID id
    ) {
       List<ItemFrame> frameCopy = List.copyOf(frames);
+      List<ItemFrame> spawnedCopy = List.copyOf(spawned);
       this.getServer().getScheduler().runTaskAsynchronously(this, () -> {
          try {
             ImageMedia media = ImageMedia.load(source, this.maxDownloadBytes, this.maxFrames, this.allowedSchemes);
@@ -327,7 +515,7 @@ public final class PictureWallPlugin extends JavaPlugin {
          } catch (IOException | RuntimeException exception) {
             this.getLogger().warning("Could not load image " + source + ": " + exception.getMessage());
             this.getServer().getScheduler().runTask(this, () -> {
-               this.cleanupSpawnedFrames(frameCopy, base);
+               this.cleanupSpawnedFrames(spawnedCopy);
                this.notifyPlayer(player, "§cCould not load image: " + exception.getMessage());
             });
          }
@@ -341,11 +529,15 @@ public final class PictureWallPlugin extends JavaPlugin {
    }
 
    void removeDisplay(PictureDisplay display, ItemFrame keepFrame) {
+      this.removeDisplayKeeping(display, keepFrame == null ? Set.of() : Set.of(keepFrame.getUniqueId()));
+   }
+
+   private void removeDisplayKeeping(PictureDisplay display, Set<UUID> keepIds) {
       display.stop();
       this.displays.remove(display.getId());
       for (ItemFrame frame : display.getFrames()) {
          this.frameToDisplay.remove(frame.getUniqueId());
-         if (frame != keepFrame && frame.isValid()) {
+         if (!keepIds.contains(frame.getUniqueId()) && frame.isValid()) {
             frame.remove();
          }
       }
@@ -470,7 +662,7 @@ public final class PictureWallPlugin extends JavaPlugin {
          } catch (IllegalArgumentException exception) {
             id = UUID.randomUUID();
          }
-         this.loadAndAttach(null, frames.get(0), frames, source, columns, rows, origin, facing, id);
+         this.loadAndAttach(null, frames.get(0), frames, List.of(), source, columns, rows, origin, facing, id);
       }
    }
 

@@ -9,6 +9,11 @@ allowed-schemes:
   - http
   - https
 
+# Register the vanilla crafting recipes for the Picture Wall frame and linker.
+# The items are plain item frames and brushes tagged by the plugin, so no mod is needed on the client.
+crafting:
+  enabled: true
+
 # Web management panel (same style as the project website, OPanel-inspired dark UI)
 web-panel:
   enabled: true

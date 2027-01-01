@@ -4,7 +4,7 @@
 
 官网：<https://picturewall.lhj.cn>（源码位于 `site/`，使用 Cloudflare Workers 静态资源部署）。
 
-下载：Minecraft 1.21.1 请前往 [v1.8.7 发布页](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.8.7) 下载对应加载器的 JAR：`picturewall-1.8.7.jar`（Fabric）、`picturewall-forge-1.8.7-forge.jar`（Forge）、`picturewall-neoforge-1.8.7-neoforge.jar`（NeoForge）、`picturewall-spigot-1.8.7-spigot.jar`（Spigot/Paper/Leaf）。Minecraft 1.20.1 Fabric 版本请前往 [v1.5.13 发布页](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13) 下载 `picturewall-1.5.13-mc1.20.1.jar`。
+下载：Minecraft 1.21.1 请前往 [v1.8.8 发布页](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.8.8) 下载对应加载器的 JAR：`picturewall-1.8.8.jar`（Fabric）、`picturewall-forge-1.8.8-forge.jar`（Forge）、`picturewall-neoforge-1.8.8-neoforge.jar`（NeoForge）、`picturewall-spigot-1.8.8-spigot.jar`（Spigot/Paper/Leaf）。Minecraft 1.20.1 Fabric 版本请前往 [v1.5.13 发布页](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13) 下载 `picturewall-1.5.13-mc1.20.1.jar`。
 
 ## 合成配方
 
@@ -17,20 +17,22 @@
 
 ## 支持的加载器
 
-- **Fabric**：将 `picturewall-1.8.7.jar` 放入服务端和客户端的 `mods` 文件夹，并安装 Fabric Loader 0.16.10+ 与 Fabric API 0.110.0+1.21.1。
-- **Forge**：将 `picturewall-forge-1.8.7-forge.jar` 放入服务端和客户端的 `mods` 文件夹，需要 Forge 1.21.1（52.x）。JCodec 已内嵌。
-- **NeoForge**：将 `picturewall-neoforge-1.8.7-neoforge.jar` 放入服务端和客户端的 `mods` 文件夹，需要 NeoForge 1.21.1（21.1.x）。JCodec 已内嵌。
-- **Spigot / Paper / Leaf**：将 `picturewall-spigot-1.8.7-spigot.jar` 放入服务端的 `plugins` 文件夹，无需客户端安装模组。插件使用原版物品展示框与地图渲染，原版客户端以及 Fabric/Forge/NeoForge 客户端都能直接看到画面。
+- **Fabric**：将 `picturewall-1.8.8.jar` 放入服务端和客户端的 `mods` 文件夹，并安装 Fabric Loader 0.16.10+ 与 Fabric API 0.110.0+1.21.1。
+- **Forge**：将 `picturewall-forge-1.8.8-forge.jar` 放入服务端和客户端的 `mods` 文件夹，需要 Forge 1.21.1（52.x）。JCodec 已内嵌。
+- **NeoForge**：将 `picturewall-neoforge-1.8.8-neoforge.jar` 放入服务端和客户端的 `mods` 文件夹，需要 NeoForge 1.21.1（21.1.x）。JCodec 已内嵌。
+- **Spigot / Paper / Leaf**：将 `picturewall-spigot-1.8.8-spigot.jar` 放入服务端的 `plugins` 文件夹，无需客户端安装模组。插件使用原版物品展示框与地图渲染，原版客户端以及 Fabric/Forge/NeoForge 客户端都能直接看到画面。
 - **客户端加载器**：Fabric、Forge、NeoForge 服务端请使用对应加载器的客户端模组；Spigot/Paper/Leaf 服务端使用服务端插件渲染，不依赖客户端模组。
 - **注意（插件服务器 + 模组客户端）**：插件服务器是原版注册表。如果客户端装了本模组并进入创造模式，在创造物品栏中取出模组物品会把模组物品 ID 发给服务端，服务端无法解析数据包，会以 `Failed to decode packet 'serverbound/minecraft:set_creative_mode_slot'` 将玩家踢出。在插件服务器上请使用未安装该模组的客户端配置，或不要取用模组物品。
 
 ### Spigot / Paper / Leaf 服务端插件用法
 
-1. 在墙上放置一个物品展示框（可放在任意一面水平墙上）。
-2. 对准该展示框输入 `/picturewall set <图片网址> [列数] [行数]`（别名 `/pw`），例如 `/picturewall set https://example.com/wallpaper.png 3 2`。插件会在展示框周围自动放置不可见的固定物品展示框，并把图片分割到多张地图上。
-3. 使用 `/picturewall remove` 移除对准的画框组，`/picturewall list` 查看当前画框组，`/picturewall reload` 重新读取 `plugins/PictureWall/config.yml`。
-4. 插件支持 HTTP/HTTPS 静态图片和动画 GIF（按帧切换地图显示），限制由 `config.yml` 中的 `max-columns`、`max-rows`、`max-frames`、`max-download-bytes`、`max-total-maps`、`animation-tick-interval` 和 `allowed-schemes` 控制。画框组信息保存在 `plugins/PictureWall/displays.yml`，重启后会自动恢复。
-5. Spigot/Paper/Leaf 插件模式使用地图渲染，适合静态图片与 GIF；本地文件导入、MP4/HLS/DASH 视频等功能请使用 Fabric/Forge/NeoForge 服务端与对应客户端模组。
+1. 插件在服务端注册了两条原版配方（由 `config.yml` 的 `crafting.enabled` 控制，默认开启），生存模式即可合成：3x3 摆 8 根木棍 + 中间 1 块玻璃板 → 「Picture Wall 展示框」（原版物品展示框，带插件标记）；铁锭、红石、木棍按 ` IR` / `S I` / ` S ` 摆放 → 「Picture Wall 连接器」（原版刷子，带插件标记）。也可以用 `/picturewall give <frame|linker>` 直接获得（需要 `picturewall.admin` 权限）。
+2. 把展示框放到水平墙上。需要多格画面时，手持连接器右键点击同朝向的展示框逐个选中（再次右键取消），聊天栏会提示当前选中数量；选中集合必须是完整矩形。也可以不选，直接对准展示框用行列数让插件自动放置/复用展示框。
+3. 对准展示框（或带着连接器选中的画框集合）输入 `/picturewall set <图片网址> [列数] [行数]`（别名 `/pw`），例如 `/picturewall set https://example.com/wallpaper.png 3 2`。插件会复用已经放好的展示框、补齐其余不可见的固定展示框，并把图片分割到多张地图上；使用选中集合时行列数可以省略。
+4. 使用 `/picturewall remove` 移除对准的画框组，`/picturewall list` 查看当前画框组，`/picturewall reload` 重新读取 `plugins/PictureWall/config.yml`（同时重新注册配方）。
+5. 插件支持 HTTP/HTTPS 静态图片和动画 GIF（按帧切换地图显示），限制由 `config.yml` 中的 `max-columns`、`max-rows`、`max-frames`、`max-download-bytes`、`max-total-maps`、`animation-tick-interval` 和 `allowed-schemes` 控制。画框组信息保存在 `plugins/PictureWall/displays.yml`，重启后会自动恢复。
+6. Spigot/Paper/Leaf 插件模式使用地图渲染，适合静态图片与 GIF；本地文件导入、MP4/HLS/DASH 视频等功能请使用 Fabric/Forge/NeoForge 服务端与对应客户端模组。
+7. 插件服务器沿用原版物品注册表，模组里的 `picturewall:picture_frame` / `picturewall:frame_linker` 在插件服不存在。Fabric 客户端检测到服务器没有 PictureWall 模组时会自动隐藏创造物品栏中的模组物品，并在聊天栏提示改用插件，因此不会再因为取出模组物品而掉线。
 
 ## 服务器管理面板
 
@@ -48,11 +50,11 @@
 
 ## 单机桌面客户端
 
-`desktop/` 提供面向非联机 / 单机存档的桌面客户端（Windows x64，推荐安装版 `PictureWall-Client-Setup-1.8.7-win-x64.exe`，启动无需解压；也提供便携版 `PictureWall-Client-Portable-1.8.7-win-x64.exe`），参考 Linker 的本地桥接方式连接运行中的模组：
+`desktop/` 提供面向非联机 / 单机存档的桌面客户端（Windows x64，推荐安装版 `PictureWall-Client-Setup-1.8.8-win-x64.exe`，启动无需解压；也提供便携版 `PictureWall-Client-Portable-1.8.8-win-x64.exe`），参考 Linker 的本地桥接方式连接运行中的模组：
 
-- 安装 Picture Wall 1.8.7 模组并进入单机存档后，Fabric / Forge / NeoForge 服务端逻辑会把管理面板地址、端口、令牌、游戏目录与媒体目录写入 `%APPDATA%/PictureWall/bridge.json`（Linux 为 `~/.config/picturewall/bridge.json`，macOS 为 `~/Library/Application Support/PictureWall/bridge.json`）。
+- 安装 Picture Wall 1.8.8 模组并进入单机存档后，Fabric / Forge / NeoForge 服务端逻辑会把管理面板地址、端口、令牌、游戏目录与媒体目录写入 `%APPDATA%/PictureWall/bridge.json`（Linux 为 `~/.config/picturewall/bridge.json`，macOS 为 `~/Library/Application Support/PictureWall/bridge.json`）。
 - 桌面客户端自动读取桥接文件并连接单机世界中的管理面板；同时默认并发扫描本机 `127.0.0.1` 端口 `8765-8775`（可在“设置 → 扫描端口 / 范围”中修改），请求仅限回环地址访问的 `/api/bridge` 读取单机桥接信息并自动连接，无需手动填写令牌。启动时并行探测桥接文件、已保存连接与端口范围并缩短超时，窗口先显示扫描状态。专用服务器不发布单机桥接信息，`/api/bridge` 返回 404；`/api/bridge` 拒绝非本机来源（403）。
-- 模组 1.8.7 即使在桥接文件写入失败时也保留内存桥接信息，Forge / NeoForge 使用真实游戏目录。默认管理端口 `8765` 被其他程序（例如 Linker 的本地预览 WebSocket）占用时，会自动尝试后续 10 个端口（至 `8775`）并把实际端口写入桥接文件与 `/api/bridge`，桌面端端口扫描会自动连接实际端口。若加载的是旧版模组（端口有管理面板但没有 `/api/bridge`），客户端会显示“需要令牌”并引导填写访问令牌；输入一次后下次可通过已保存连接自动连接。
+- 模组 1.8.8 即使在桥接文件写入失败时也保留内存桥接信息，Forge / NeoForge 使用真实游戏目录。默认管理端口 `8765` 被其他程序（例如 Linker 的本地预览 WebSocket）占用时，会自动尝试后续 10 个端口（至 `8775`）并把实际端口写入桥接文件与 `/api/bridge`，桌面端端口扫描会自动连接实际端口。若加载的是旧版模组（端口有管理面板但没有 `/api/bridge`），客户端会显示“需要令牌”并引导填写访问令牌；输入一次后下次可通过已保存连接自动连接。
 - 退出存档时模组会删除桥接文件并清空内存桥接信息，客户端自动回到连接页，重新进入存档后自动重连。
 - 自动获取游戏内画框布局与配置：Fabric / Forge / NeoForge 服务端逻辑按朝向、相邻关系、来源与裁剪识别自动拼接布局组，返回行列、朝向与实际占用方格（空位显示为灰色阴影），并保留联动组信息；Spigot 地图画框组也会返回行列、朝向与实际展示框占用情况。
 - 修改并同步：在桌面端或网页管理面板修改图片来源、裁剪或清空画面时，会同步更新整个自动拼接布局组以及联动画框组内的所有画框，并提示实际同步数量。
@@ -125,22 +127,24 @@ A Minecraft 1.21.1 picture-frame project with Fabric, Forge, and NeoForge mods p
 
 Website: <https://picturewall.lhj.cn> (source in `site/`, deployed to Cloudflare Workers static assets).
 
-Downloads: get the matching jar from the [v1.8.7 release](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.8.7): `picturewall-1.8.7.jar` for Fabric, `picturewall-forge-1.8.7-forge.jar` for Forge, `picturewall-neoforge-1.8.7-neoforge.jar` for NeoForge, and `picturewall-spigot-1.8.7-spigot.jar` for Spigot/Paper/Leaf. The Minecraft 1.20.1 Fabric build remains available from the [v1.5.13 release](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13) as `picturewall-1.5.13-mc1.20.1.jar`.
+Downloads: get the matching jar from the [v1.8.8 release](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.8.8): `picturewall-1.8.8.jar` for Fabric, `picturewall-forge-1.8.8-forge.jar` for Forge, `picturewall-neoforge-1.8.8-neoforge.jar` for NeoForge, and `picturewall-spigot-1.8.8-spigot.jar` for Spigot/Paper/Leaf. The Minecraft 1.20.1 Fabric build remains available from the [v1.5.13 release](https://github.com/TangYuxin1230/picturewall/releases/tag/v1.5.13) as `picturewall-1.5.13-mc1.20.1.jar`.
 
 ### Loaders
 
-- **Fabric**: install `picturewall-1.8.7.jar` on the server and every client with Fabric Loader 0.16.10+ and Fabric API 0.110.0+1.21.1.
-- **Forge**: install `picturewall-forge-1.8.7-forge.jar` on the server and every client with Forge 1.21.1 (52.x). JCodec is bundled.
-- **NeoForge**: install `picturewall-neoforge-1.8.7-neoforge.jar` on the server and every client with NeoForge 1.21.1 (21.1.x). JCodec is bundled.
-- **Spigot / Paper / Leaf**: install `picturewall-spigot-1.8.7-spigot.jar` in the server's `plugins` folder. No client mod is required; it renders images with vanilla item frames and maps, so vanilla and modded clients can all see them.
+- **Fabric**: install `picturewall-1.8.8.jar` on the server and every client with Fabric Loader 0.16.10+ and Fabric API 0.110.0+1.21.1.
+- **Forge**: install `picturewall-forge-1.8.8-forge.jar` on the server and every client with Forge 1.21.1 (52.x). JCodec is bundled.
+- **NeoForge**: install `picturewall-neoforge-1.8.8-neoforge.jar` on the server and every client with NeoForge 1.21.1 (21.1.x). JCodec is bundled.
+- **Spigot / Paper / Leaf**: install `picturewall-spigot-1.8.8-spigot.jar` in the server's `plugins` folder. No client mod is required; it renders images with vanilla item frames and maps, so vanilla and modded clients can all see them.
 
 ### Spigot / Paper / Leaf plugin usage
 
-1. Place an item frame on any horizontal wall.
-2. Look at the frame and run `/picturewall set <image-url> [columns] [rows]` (alias `/pw`), for example `/picturewall set https://example.com/wallpaper.png 3 2`. The plugin places invisible fixed item frames around it and splits the image across maps.
-3. Use `/picturewall remove`, `/picturewall list`, and `/picturewall reload` to manage displays and reload `plugins/PictureWall/config.yml`.
-4. The plugin supports HTTP/HTTPS still images and animated GIFs (cycling map items), with limits configured by `max-columns`, `max-rows`, `max-frames`, `max-download-bytes`, `max-total-maps`, `animation-tick-interval`, and `allowed-schemes`. Displays persist in `plugins/PictureWall/displays.yml`.
-5. The server plugin renders with maps and is intended for still images and GIFs. Local file import and MP4/HLS/DASH playback require a Fabric, Forge, or NeoForge server with the matching client mod.
+1. The plugin registers two vanilla shaped recipes on the server (controlled by `crafting.enabled` in `config.yml`, enabled by default): 8 sticks around 1 glass pane in a crafting table gives a "Picture Wall 展示框" (a vanilla item frame tagged by the plugin), and iron ingots, redstone, and sticks in the ` IR` / `S I` / ` S ` pattern give a "Picture Wall 连接器" (a vanilla brush tagged by the plugin). `/picturewall give <frame|linker>` hands them out directly (requires `picturewall.admin`).
+2. Place the frame on a horizontal wall. For multi-block pictures, right-click frames that share the same facing with the linker to select them (right-click again to deselect); the chat shows how many frames are selected and the selection must form a solid rectangle. Alternatively skip the selection and let the plugin place or reuse frames from the column/row size.
+3. Look at the frame (or finish a linker selection) and run `/picturewall set <image-url> [columns] [rows]` (alias `/pw`), for example `/picturewall set https://example.com/wallpaper.png 3 2`. Existing frames are reused, the remaining invisible fixed frames are spawned, and the image is split across maps; the size can be omitted when using a linker selection.
+4. Use `/picturewall remove`, `/picturewall list`, and `/picturewall reload` to manage displays and reload `plugins/PictureWall/config.yml` (recipes are re-registered as well).
+5. The plugin supports HTTP/HTTPS still images and animated GIFs (cycling map items), with limits configured by `max-columns`, `max-rows`, `max-frames`, `max-download-bytes`, `max-total-maps`, `animation-tick-interval`, and `allowed-schemes`. Displays persist in `plugins/PictureWall/displays.yml`.
+6. The server plugin renders with maps and is intended for still images and GIFs. Local file import and MP4/HLS/DASH playback require a Fabric, Forge, or NeoForge server with the matching client mod.
+7. Plugin servers keep the vanilla item registry, so the mod's `picturewall:picture_frame` and `picturewall:frame_linker` do not exist there. A Fabric client detects that the server has no Picture Wall mod, hides the mod items from the creative inventory, and prints a chat hint pointing at the plugin, so taking those items no longer disconnects you.
 
 ### Server admin panel
 
@@ -158,10 +162,10 @@ Terrain endpoint: `GET /api/terrain?world=<dimension>&x0=&z0=&x1=&z1=&res=&step=
 
 ### Singleplayer desktop client
 
-The `desktop/` directory contains a Windows x64 desktop app for singleplayer worlds (recommended installer `PictureWall-Client-Setup-1.8.7-win-x64.exe`, which starts without self-extraction; a portable `PictureWall-Client-Portable-1.8.7-win-x64.exe` is also provided), inspired by Linker's local bridge workflow:
+The `desktop/` directory contains a Windows x64 desktop app for singleplayer worlds (recommended installer `PictureWall-Client-Setup-1.8.8-win-x64.exe`, which starts without self-extraction; a portable `PictureWall-Client-Portable-1.8.8-win-x64.exe` is also provided), inspired by Linker's local bridge workflow:
 
-- With Picture Wall 1.8.7 installed in a singleplayer world, the Fabric / Forge / NeoForge server logic writes the admin panel address, port, token, game directory, and media directory to `%APPDATA%/PictureWall/bridge.json` (`~/.config/picturewall/bridge.json` on Linux, `~/Library/Application Support/PictureWall/bridge.json` on macOS).
-- The desktop app discovers the running world automatically by reading the bridge file and by scanning local `127.0.0.1` ports `8765-8775` (configurable under Settings → scan ports / range) concurrently for the loopback-only `/api/bridge` endpoint, so no token has to be entered manually. Discovery probes bridge files, saved connections, and the port range in parallel with short timeouts, and the landing page shows a scanning state immediately. Dedicated servers do not publish singleplayer bridge info (`/api/bridge` returns 404), and non-loopback requests are rejected with 403. Mod 1.8.7 keeps the in-memory bridge info even if the bridge file cannot be written, uses the real game directory on Forge / NeoForge, and automatically tries the next 10 ports (up to `8775`) when the default `8765` is already used by another program such as Linker's local preview WebSocket, publishing the actual port for the desktop client. If an older mod build exposes the admin port without `/api/bridge`, the app shows a “needs token” card and guides you to enter the access token once; later launches can auto-connect with the saved connection. It reconnects when the world is reopened and returns to the connection screen when the world exits (the mod removes the bridge file and clears the in-memory info on shutdown).
+- With Picture Wall 1.8.8 installed in a singleplayer world, the Fabric / Forge / NeoForge server logic writes the admin panel address, port, token, game directory, and media directory to `%APPDATA%/PictureWall/bridge.json` (`~/.config/picturewall/bridge.json` on Linux, `~/Library/Application Support/PictureWall/bridge.json` on macOS).
+- The desktop app discovers the running world automatically by reading the bridge file and by scanning local `127.0.0.1` ports `8765-8775` (configurable under Settings → scan ports / range) concurrently for the loopback-only `/api/bridge` endpoint, so no token has to be entered manually. Discovery probes bridge files, saved connections, and the port range in parallel with short timeouts, and the landing page shows a scanning state immediately. Dedicated servers do not publish singleplayer bridge info (`/api/bridge` returns 404), and non-loopback requests are rejected with 403. Mod 1.8.8 keeps the in-memory bridge info even if the bridge file cannot be written, uses the real game directory on Forge / NeoForge, and automatically tries the next 10 ports (up to `8775`) when the default `8765` is already used by another program such as Linker's local preview WebSocket, publishing the actual port for the desktop client. If an older mod build exposes the admin port without `/api/bridge`, the app shows a “needs token” card and guides you to enter the access token once; later launches can auto-connect with the saved connection. It reconnects when the world is reopened and returns to the connection screen when the world exits (the mod removes the bridge file and clears the in-memory info on shutdown).
 - It automatically reads in-game frame layouts and configuration: Fabric / Forge / NeoForge server logic groups adjacent frames with the same facing, source, and crop into layout groups and returns columns, rows, facing, actual occupied cells (gray placeholders for gaps), and linked-group info; Spigot map displays also report columns, rows, facing, and occupied cells. Editing the image source/crop or clearing a display updates every frame in both the automatic layout group and any linked group, and reports how many frames were synced.
 - It also reads and modifies the in-game panel configuration: Settings → In-game configuration shows `enabled`, `host`, `port`, `token`, and the config path fetched automatically from `/api/state` and `/api/config`, and saves changes through `/api/config/update`. Fabric / Forge / NeoForge persist to `config/picturewall-web.properties`; Spigot / Paper / Leaf persist to `plugins/PictureWall/config.yml`. Token changes apply immediately; host/port changes restart the admin panel, refresh the singleplayer bridge info, and the desktop client reconnects automatically; disabling the panel requires editing the config file to re-enable it.
 - 2D map: draws every layout group on a top-down X/Z canvas (+X right, +Z down) with grid, axis labels, scale bar, and a north indicator; frames with an image are amber with thumbnails, empty frames are gray dashed outlines, and a triangle marks the facing. Wheel zoom, drag pan, double-click fit, hover tooltip, and click to open the editor. The map also requests `/api/terrain` and offers three terrain layers behind the markers: **off**, **biome** (seed-map style biome colors — works for unloaded chunks too, so you can zoom far out to see whole biome layouts, plus a biome legend for the current view) and **block** (real top-block map colors of loaded chunks); both terrain layers add height shading. Biome mode requests tiles for the current viewport as you pan and zoom, caches the last 10 samples and refetches at most every 45 seconds, and falls back automatically on older servers.

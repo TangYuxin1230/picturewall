@@ -40,7 +40,7 @@ import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 
 public final class PictureWallWebAdmin {
    private static final Logger WEB_LOG = Logger.getLogger("picturewall-web");
-   private static final String VERSION = "1.8.7";
+   private static final String VERSION = "1.8.8";
    private static final String PLATFORM = "NeoForge";
    private static volatile AdminWebServer webServer;
    private static volatile AdminConfig config;

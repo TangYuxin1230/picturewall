@@ -51,4 +51,6 @@
   "picturewall.link.too_large": "A connected group can contain at most 512 frames",
   "picturewall.link.image_conflict": "The groups have different images; match their image and crop settings before connecting",
   "picturewall.link.connected": "Connected %s frames and synchronized their image settings"
+,
+  "picturewall.server_missing": "This server does not run Picture Wall, so its items are hidden from the creative inventory; use the server plugin (/picturewall) instead"
 }

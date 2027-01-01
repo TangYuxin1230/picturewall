@@ -953,7 +953,7 @@
     $('#navDisplayCount').textContent = String(displayCount);
     const mediaCount = state.media.loaded ? state.media.entries.length : '';
     $('#navMediaCount').textContent = mediaCount === '' ? '' : String(mediaCount);
-    $('#appVersion').textContent = state.info?.version || server.version || '1.8.7';
+    $('#appVersion').textContent = state.info?.version || server.version || '1.8.8';
   }
 
   function navigate(view) {
@@ -3340,7 +3340,7 @@
               <div class="panel-body">
                 <div class="help-list">
                   <div class="help-step"><span class="help-num">1</span><div><strong>先进入单机存档</strong><span>模组只会在单人世界运行时写入桥接文件；停留在标题界面不会启动面板。</span></div></div>
-                  <div class="help-step"><span class="help-num">2</span><div><strong>使用 1.8.7 模组</strong><span>客户端既会读取 <span class="mono">%APPDATA%/PictureWall/bridge.json</span>，也会自动扫描本机 <span class="mono">127.0.0.1</span> 端口读取 <span class="mono">/api/bridge</span>，无需手动配置也能连接。</span></div></div>
+                  <div class="help-step"><span class="help-num">2</span><div><strong>使用 1.8.8 模组</strong><span>客户端既会读取 <span class="mono">%APPDATA%/PictureWall/bridge.json</span>，也会自动扫描本机 <span class="mono">127.0.0.1</span> 端口读取 <span class="mono">/api/bridge</span>，无需手动配置也能连接。</span></div></div>
                   <div class="help-step"><span class="help-num">3</span><div><strong>端口被占用或已禁用</strong><span>连接后可在「设置 → 游戏内配置」直接修改 <span class="mono">enabled</span>、<span class="mono">host</span>、<span class="mono">port</span> 与 <span class="mono">token</span>；也可以手动编辑 <span class="mono">config/picturewall-web.properties</span> 后重新进入存档。</span></div></div>
                 </div>
               </div>
@@ -3394,7 +3394,7 @@
             <div class="detected-empty">
               ${icon('info')}
               <strong>当前模组未提供配置接口</strong>
-              <span>升级到 Picture Wall 1.8.7 模组后，客户端会自动读取并可在此修改管理面板配置。</span>
+              <span>升级到 Picture Wall 1.8.8 模组后，客户端会自动读取并可在此修改管理面板配置。</span>
             </div>
           </div>
         </section>`;
@@ -3716,11 +3716,11 @@
             <section class="panel-card">
               <div class="panel-head">
                 <div><h3>${icon('info')}关于桌面客户端</h3><p>Picture Wall Desktop</p></div>
-                <span class="badge badge-amber">v${escapeHtml(info.version || '1.8.7')}</span>
+                <span class="badge badge-amber">v${escapeHtml(info.version || '1.8.8')}</span>
               </div>
               <div class="panel-body">
                 <div class="kv-list">
-                  <div class="kv-row"><span class="kv-key">客户端版本</span><span class="kv-value amber">${escapeHtml(info.version || '1.8.7')}</span></div>
+                  <div class="kv-row"><span class="kv-key">客户端版本</span><span class="kv-value amber">${escapeHtml(info.version || '1.8.8')}</span></div>
                   <div class="kv-row"><span class="kv-key">Electron</span><span class="kv-value">${escapeHtml(info.electron || '—')}</span></div>
                   <div class="kv-row"><span class="kv-key">Chromium</span><span class="kv-value">${escapeHtml(info.chrome || '—')}</span></div>
                   <div class="kv-row"><span class="kv-key">系统</span><span class="kv-value">${escapeHtml(`${info.platform || ''} ${info.arch || ''}`.trim())}</span></div>
