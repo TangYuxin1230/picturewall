@@ -1190,6 +1190,27 @@ svg {
   font-size: 11.5px;
   font-weight: 600;
   white-space: nowrap;
+  font-family: inherit;
+  cursor: pointer;
+  transition: filter 0.16s var(--ease), transform 0.16s var(--ease);
+}
+
+.connection-pill:hover {
+  filter: brightness(1.12);
+}
+
+.connection-pill[data-mode="retry"] .status-dot {
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.connection-pill[data-mode="token"] {
+  color: #ffe0b0;
+  background: var(--amber-soft, rgba(248, 157, 19, 0.14));
+  border: 1px solid rgba(248, 157, 19, 0.3);
+}
+
+.connection-pill[data-mode="token"] .status-dot {
+  background: var(--amber, #f89d13);
 }
 
 .connection-pill.offline {

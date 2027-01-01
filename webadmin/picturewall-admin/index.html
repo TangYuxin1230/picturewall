@@ -68,7 +68,7 @@
 
       <div class="side-footer">
         <div class="side-status"><span class="status-dot" id="sideStatusDot"></span><span id="sideStatusText">连接中…</span></div>
-        <div class="side-meta">Picture Wall <span id="sideVersion">v1.8.5</span></div>
+        <div class="side-meta">Picture Wall <span id="sideVersion">v1.8.6</span></div>
         <div class="side-links">
           <a href="https://github.com/TangYuxin1230/picturewall" target="_blank" rel="noopener">GitHub</a>
           <a href="https://picturewall.lhj.cn" target="_blank" rel="noopener">官网</a>
@@ -143,7 +143,7 @@
             <section class="card">
               <header class="card-head">
                 <h2>服务器信息</h2>
-                <span class="pill pill-soft">v<span id="serverVersion">1.8.5</span></span>
+                <span class="pill pill-soft">v<span id="serverVersion">1.8.6</span></span>
               </header>
               <div class="info-list" id="serverInfo"></div>
             </section>
@@ -249,7 +249,7 @@
                   <span class="field-hint" id="configSavedNote"></span>
                 </div>
               </form>
-              <p class="field-hint" id="configUnavailable" hidden>当前模组版本不支持在线读取配置，请编辑配置文件或升级到 Picture Wall 1.8.5。</p>
+              <p class="field-hint" id="configUnavailable" hidden>当前模组版本不支持在线读取配置，请编辑配置文件或升级到 Picture Wall 1.8.6。</p>
               <div class="callout">
                 <strong>修改端口 / 监听地址</strong>
                 <p id="portHelp">可直接在上方修改并应用，也可以编辑配置文件后重启服务器。Spigot / Paper / Leaf 也可执行 <code>/picturewall reload</code> 热重载。</p>
@@ -291,9 +291,11 @@
             <div class="map-legend">
               <span class="map-legend-item"><i class="map-swatch filled"></i>已设置画面</span>
               <span class="map-legend-item"><i class="map-swatch empty"></i>空画框</span>
+              <span class="map-legend-item" id="mapTerrainStatus"></span>
               <span class="map-legend-item" id="mapSummary"></span>
             </div>
             <div class="map-actions">
+              <button class="btn btn-subtle btn-sm" id="mapTerrain" type="button" title="在地图上绘制 Minecraft 顶部方块地形">地形</button>
               <button class="btn btn-subtle btn-sm" id="mapZoomOut" type="button" title="缩小">－</button>
               <button class="btn btn-subtle btn-sm" id="mapZoomIn" type="button" title="放大">＋</button>
               <button class="btn btn-primary btn-sm" id="mapFit" type="button">适应全部</button>

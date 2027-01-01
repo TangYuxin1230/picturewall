@@ -149,7 +149,7 @@
       <h1>把画框管理，<br><span class="text-amber">搬进桌面。</span></h1>
       <p class="hero-lead">连接正在运行的单机存档，实时管理画框、裁剪布局与本地媒体。进入存档后自动发现，像 Linker 一样衔接游戏与桌面工作流。</p>
       <div class="hero-points">
-        <div class="hero-point"><span class="point-icon"><svg><use href="#i-wifi"></use></svg></span><div><strong>自动发现</strong><span>检测桥接文件与本机端口，自动连接单机模组</span></div></div>
+        <div class="hero-point"><span class="point-icon"><svg><use href="#i-wifi"></use></svg></span><div><strong>自动发现</strong><span>桥接文件、本机端口与局域网广播，自动连接模组或服务器</span></div></div>
         <div class="hero-point"><span class="point-icon"><svg><use href="#i-frame"></use></svg></span><div><strong>实时管理</strong><span>在线修改画面、裁剪与画框组</span></div></div>
         <div class="hero-point"><span class="point-icon"><svg><use href="#i-media"></use></svg></span><div><strong>本地媒体库</strong><span>拖入图片、GIF、MP4 即可应用到画框</span></div></div>
       </div>
@@ -162,7 +162,7 @@
       <div class="connect-card-head">
         <div>
           <h2>连接游戏</h2>
-          <p>自动检测运行中的单机存档 · 支持桥接文件与端口发现</p>
+          <p>自动检测单机存档与局域网服务器 · 桥接文件 / 端口 / 广播发现</p>
         </div>
         <button id="landingRefresh" class="icon-btn" title="重新检测" aria-label="重新检测">
           <svg><use href="#i-refresh"></use></svg>
@@ -196,7 +196,7 @@
     </div>
   </div>
   <div class="landing-bottom">
-    <span>Picture Wall Desktop · v<span id="landingVersion">1.8.5</span></span>
+    <span>Picture Wall Desktop · v<span id="landingVersion">1.8.6</span></span>
     <span>单机世界本地管理台</span>
   </div>
 </div>
@@ -234,7 +234,7 @@
     </div>
     <div class="sidebar-foot">
       <button id="openWebPanelBtn" class="side-link"><svg><use href="#i-external"></use></svg><span>浏览器管理面板</span></button>
-      <span class="version">Desktop v<span id="appVersion">1.8.5</span></span>
+      <span class="version">Desktop v<span id="appVersion">1.8.6</span></span>
     </div>
   </aside>
 
@@ -245,7 +245,7 @@
         <p id="pageSubtitle">加载中…</p>
       </div>
       <div class="topbar-actions">
-        <div id="lostBanner" class="connection-pill offline hidden"><span class="status-dot"></span>连接已断开</div>
+        <button id="lostBanner" class="connection-pill offline hidden" type="button" data-act="connection-banner"><span class="status-dot"></span><span id="lostBannerText">连接已断开</span></button>
         <span class="refresh-status" id="refreshStatus">更新于 --:--:--</span>
         <button id="refreshNowBtn" class="btn btn-ghost btn-sm"><svg><use href="#i-refresh"></use></svg>刷新</button>
       </div>

@@ -15,6 +15,10 @@ public interface AdminPanelSource {
     return Result.error("当前平台不支持在线修改配置");
   }
 
+  default AdminTerrain terrain(String world, int minX, int minZ, int maxX, int maxZ, int resolution) {
+    return null;
+  }
+
   final class Result {
     public final boolean ok;
     public final String message;

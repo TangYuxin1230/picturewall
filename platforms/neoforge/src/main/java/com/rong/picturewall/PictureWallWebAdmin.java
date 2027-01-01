@@ -1,5 +1,6 @@
 package com.rong.picturewall;
 
+import com.rong.picturewall.web.AdminBeacon;
 import com.rong.picturewall.web.AdminConfig;
 import com.rong.picturewall.web.AdminConfigView;
 import com.rong.picturewall.web.AdminDiscovery;
@@ -7,6 +8,7 @@ import com.rong.picturewall.web.AdminDisplay;
 import com.rong.picturewall.web.AdminLayout;
 import com.rong.picturewall.web.AdminPanelSource;
 import com.rong.picturewall.web.AdminSnapshot;
+import com.rong.picturewall.web.AdminTerrain;
 import com.rong.picturewall.web.AdminWebServer;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -29,6 +31,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.material.MapColor;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
@@ -36,7 +40,7 @@ import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 
 public final class PictureWallWebAdmin {
    private static final Logger WEB_LOG = Logger.getLogger("picturewall-web");
-   private static final String VERSION = "1.8.5";
+   private static final String VERSION = "1.8.6";
    private static final String PLATFORM = "NeoForge";
    private static volatile AdminWebServer webServer;
    private static volatile AdminConfig config;
@@ -88,6 +92,17 @@ public final class PictureWallWebAdmin {
          loaded.filePath
       );
       publishDiscovery(current);
+      AdminBeacon.start(
+         WEB_LOG,
+         AdminBeacon.payload(
+            VERSION,
+            PLATFORM,
+            current.getServerVersion(),
+            current.getWorldData().getLevelName(),
+            created.port(),
+            current.isSingleplayer()
+         )
+      );
       return true;
    }
 
@@ -115,6 +130,7 @@ public final class PictureWallWebAdmin {
    }
 
    private static synchronized void stopWebPanel(boolean clearDiscovery) {
+      AdminBeacon.stop();
       if (webServer != null) {
          webServer.stop();
          webServer = null;
@@ -483,6 +499,56 @@ public final class PictureWallWebAdmin {
       @Override
       public Result reload() {
          return Result.error("NeoForge server: edit config/picturewall-web.properties and restart the server");
+      }
+
+      @Override
+      public AdminTerrain terrain(String world, int minX, int minZ, int maxX, int maxZ, int resolution) {
+         return callOnServer(() -> {
+            MinecraftServer current = server;
+            if (current == null) {
+               throw new IllegalStateException("服务器尚未启动");
+            }
+            ServerLevel level = null;
+            for (ServerLevel candidate : current.getAllLevels()) {
+               if (candidate.dimension().location().toString().equals(world)) {
+                  level = candidate;
+                  break;
+               }
+            }
+            if (level == null) {
+               throw new IllegalArgumentException("找不到维度：" + world);
+            }
+            int spanX = Math.max(1, maxX - minX + 1);
+            int spanZ = Math.max(1, maxZ - minZ + 1);
+            int step = AdminTerrain.stepFor(spanX, spanZ, resolution);
+            int columns = AdminTerrain.cellsFor(spanX, step);
+            int rows = AdminTerrain.cellsFor(spanZ, step);
+            int[] heights = new int[columns * rows];
+            int[] colors = new int[columns * rows];
+            int bottomY = level.getMinBuildHeight();
+            for (int row = 0; row < rows; row++) {
+               int z = AdminTerrain.sampleCenter(minZ, row, step);
+               for (int column = 0; column < columns; column++) {
+                  int x = AdminTerrain.sampleCenter(minX, column, step);
+                  int index = row * columns + column;
+                  heights[index] = AdminTerrain.UNKNOWN_HEIGHT;
+                  colors[index] = -1;
+                  if (!level.hasChunkAt(new BlockPos(x, 0, z))) {
+                     continue;
+                  }
+                  int topY = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+                  if (topY <= bottomY) {
+                     continue;
+                  }
+                  BlockPos topPos = new BlockPos(x, topY - 1, z);
+                  BlockState state = level.getBlockState(topPos);
+                  MapColor mapColor = state.getMapColor(level, topPos);
+                  heights[index] = topY - 1;
+                  colors[index] = mapColor == null ? -1 : mapColor.col & 0xFFFFFF;
+               }
+            }
+            return new AdminTerrain(world, minX, minZ, step, columns, rows, heights, colors);
+         });
       }
    }
 }

@@ -282,6 +282,47 @@ public final class AdminWebServer {
       }
       return;
     }
+    if ("/api/terrain".equals(path)) {
+      if (!"GET".equals(method) && !"HEAD".equals(method)) {
+        sendJson(exchange, 405, messageJson(false, "只支持 GET 请求"));
+        return;
+      }
+      Map<String, String> params = readQuery(exchange);
+      String world = value(params, "world").trim();
+      if (world.isEmpty()) {
+        sendJson(exchange, 400, messageJson(false, "缺少 world 参数"));
+        return;
+      }
+      int x0 = intValue(params, "x0", 0);
+      int z0 = intValue(params, "z0", 0);
+      int x1 = intValue(params, "x1", 0);
+      int z1 = intValue(params, "z1", 0);
+      if (x1 < x0 || z1 < z0) {
+        sendJson(exchange, 400, messageJson(false, "采样范围无效"));
+        return;
+      }
+      long spanX = (long) x1 - x0 + 1L;
+      long spanZ = (long) z1 - z0 + 1L;
+      if (spanX > AdminTerrain.MAX_SPAN || spanZ > AdminTerrain.MAX_SPAN) {
+        sendJson(exchange, 400, messageJson(false, "采样范围过大，最大支持 " + AdminTerrain.MAX_SPAN + " 格"));
+        return;
+      }
+      int resolution = AdminTerrain.clampResolution(intValue(params, "res", AdminTerrain.DEFAULT_RESOLUTION));
+      AdminTerrain terrain;
+      try {
+        terrain = this.source.terrain(world, x0, z0, x1, z1, resolution);
+      } catch (IllegalArgumentException | IllegalStateException exception) {
+        String message = exception.getMessage() == null ? "地形采样失败" : exception.getMessage();
+        sendJson(exchange, 400, messageJson(false, message));
+        return;
+      }
+      if (terrain == null) {
+        sendJson(exchange, 404, messageJson(false, "当前平台不支持地形渲染"));
+        return;
+      }
+      sendJson(exchange, 200, terrain.toJson());
+      return;
+    }
     if ("/api/display/update".equals(path)) {
       if (!"POST".equals(method)) {
         sendJson(exchange, 405, messageJson(false, "只支持 POST 请求"));
@@ -340,8 +381,19 @@ public final class AdminWebServer {
     if (body.length > MAX_BODY) {
       throw new IllegalArgumentException("请求内容过大");
     }
+    return parsePairs(new String(body, StandardCharsets.UTF_8));
+  }
+
+  private static Map<String, String> readQuery(HttpExchange exchange) {
+    String query = exchange.getRequestURI().getRawQuery();
+    if (query == null || query.isEmpty()) {
+      return new HashMap<>();
+    }
+    return parsePairs(query);
+  }
+
+  private static Map<String, String> parsePairs(String text) {
     Map<String, String> params = new HashMap<>();
-    String text = new String(body, StandardCharsets.UTF_8);
     for (String pair : text.split("&")) {
       if (pair.isEmpty()) {
         continue;
@@ -494,6 +546,15 @@ public final class AdminWebServer {
       builder.append(quote(players.get(index)));
     }
     builder.append("]},");
+    builder.append("\"addresses\":[");
+    List<String> addresses = AdminNetwork.localAddresses();
+    for (int index = 0; index < addresses.size(); index++) {
+      if (index > 0) {
+        builder.append(',');
+      }
+      builder.append(quote(addresses.get(index)));
+    }
+    builder.append("],");
     builder.append("\"panel\":{\"host\":").append(quote(snapshot.panelHost)).append(",\"port\":").append(snapshot.panelPort).append("},");
     builder.append("\"config\":").append(configJson(snapshot.config)).append(',');
     builder.append("\"displays\":[");
@@ -538,7 +599,7 @@ public final class AdminWebServer {
         + ",\"liveUpdate\":true}";
   }
 
-  private static String quote(String value) {
+  static String quote(String value) {
     if (value == null) {
       return "\"\"";
     }

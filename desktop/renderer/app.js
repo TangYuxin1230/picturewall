@@ -13,6 +13,23 @@
     settings: { title: '设置', subtitle: '桌面客户端偏好、游戏内配置与本地路径' }
   };
 
+  const MAX_RECONNECT_ATTEMPTS = 9;
+
+  function isLoopbackAddress(baseUrl) {
+    return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/i.test(String(baseUrl || ''));
+  }
+
+  function isSingleplayerConnection(connection) {
+    if (!connection || connection.singleplayer === false) {
+      return false;
+    }
+    if (connection.source === 'bridge' || connection.source === 'port') {
+      return true;
+    }
+    return connection.source !== 'manual' && connection.source !== 'saved' && connection.source !== 'gameDir'
+      && isLoopbackAddress(connection.baseUrl);
+  }
+
   const state = {
     info: null,
     settings: null,
@@ -35,6 +52,9 @@
     refreshTimer: null,
     refreshInFlight: false,
     pollFailures: 0,
+    reconnectTimer: null,
+    reconnectAttempts: 0,
+    tokenInvalid: false,
     connectionLost: false,
     landingBusy: false,
     discoveryTimer: null,
@@ -292,6 +312,46 @@
     el.classList.remove('hidden');
   }
 
+  function setConnectionBanner(text, mode = '') {
+    const banner = $('#lostBanner');
+    if (!banner) {
+      return;
+    }
+    if (!text) {
+      banner.classList.add('hidden');
+      banner.dataset.mode = '';
+      return;
+    }
+    banner.classList.remove('hidden');
+    banner.dataset.mode = mode;
+    const label = $('#lostBannerText');
+    if (label) {
+      label.textContent = text;
+    }
+  }
+
+  function clearReconnectTimer() {
+    if (state.reconnectTimer) {
+      clearTimeout(state.reconnectTimer);
+      state.reconnectTimer = null;
+    }
+  }
+
+  function scheduleReconnect() {
+    clearReconnectTimer();
+    if (!state.connection) {
+      return;
+    }
+    const delay = Math.min(12000, Math.round(1500 * 1.6 ** Math.max(0, state.reconnectAttempts - 1)));
+    state.reconnectTimer = setTimeout(() => {
+      state.reconnectTimer = null;
+      if (!state.connection) {
+        return;
+      }
+      refreshState({ silent: true });
+    }, delay);
+  }
+
   function showManualError(message) {
     const el = $('#manualError');
     if (!message) {
@@ -316,14 +376,11 @@
       const online = Boolean(candidate.online);
       const needsToken = Boolean(candidate.needsToken);
       const metaParts = [];
-      if (needsToken) {
-        metaParts.push('检测到 Picture Wall 管理端口，需要访问令牌或升级模组');
-      } else {
-        if (candidate.platform) metaParts.push(candidate.platform);
-        if (candidate.minecraftVersion) metaParts.push(`MC ${candidate.minecraftVersion}`);
-        if (candidate.world) metaParts.push(candidate.world);
-        metaParts.push(candidate.baseUrl.replace(/^https?:\/\//, ''));
-      }
+      if (candidate.platform) metaParts.push(candidate.platform);
+      if (candidate.minecraftVersion) metaParts.push(`MC ${candidate.minecraftVersion}`);
+      if (candidate.world) metaParts.push(candidate.world);
+      metaParts.push(candidate.baseUrl.replace(/^https?:\/\//, ''));
+      if (needsToken) metaParts.push('需要访问令牌');
       const badge = needsToken
         ? '<span class="badge badge-amber">需要令牌</span>'
         : online
@@ -485,9 +542,29 @@
   }
 
   function candidateFromManualFields(host, portText, token, gameDir) {
-    const cleanHost = host.trim();
-    const port = Number.parseInt(portText.trim(), 10);
-    const cleanToken = token.trim();
+    let cleanHost = host.trim();
+    let cleanPort = portText.trim();
+    let cleanToken = token.trim();
+    // Accept connection strings such as "192.168.1.20:8767#token" or "http://host:8767".
+    if (cleanHost.includes('#')) {
+      const parts = cleanHost.split('#');
+      cleanHost = parts[0].trim();
+      if (!cleanToken && parts.length > 1) {
+        cleanToken = parts.slice(1).join('#').trim();
+      }
+    }
+    cleanHost = cleanHost.replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+    if (cleanHost.includes(':') && !cleanHost.startsWith('[')) {
+      const hostParts = cleanHost.split(':');
+      const tail = hostParts.pop();
+      if (/^\d+$/.test(tail) && hostParts.length > 0) {
+        if (!cleanPort) {
+          cleanPort = tail;
+        }
+        cleanHost = hostParts.join(':');
+      }
+    }
+    const port = Number.parseInt(cleanPort, 10);
     if (!cleanHost) {
       throw new Error('请填写服务器地址');
     }
@@ -520,6 +597,27 @@
     };
   }
 
+  async function resolveCandidatePort(candidate) {
+    if (!window.pw.resolvePort) {
+      return candidate;
+    }
+    try {
+      const result = await window.pw.resolvePort({ host: candidate.host, port: candidate.port });
+      if (result && result.ok && result.port && Number(result.port) !== Number(candidate.port)) {
+        toast(`端口 ${candidate.port} 上没有管理面板，已自动切换到 ${result.port}`, 'success');
+        return {
+          ...candidate,
+          port: result.port,
+          baseUrl: result.baseUrl,
+          version: result.version || candidate.version
+        };
+      }
+    } catch {
+      // keep the original candidate when probing fails
+    }
+    return candidate;
+  }
+
   async function connectCandidate(candidate, options = {}) {
     const { auto = false } = options;
     if (state.landingBusy) {
@@ -546,6 +644,9 @@
       }
     });
     try {
+      if (candidate.source === 'manual' || candidate.source === 'saved' || candidate.source === 'gameDir') {
+        candidate = await resolveCandidatePort(candidate);
+      }
       const health = await api('GET', '/api/health', null, candidate);
       if (!health.ok || !health.data || health.data.app !== 'PictureWall') {
         throw new Error(health.error || '目标不是 Picture Wall 管理面板');
@@ -571,6 +672,10 @@
       state.configDirty = false;
       state.connectionLost = false;
       state.pollFailures = 0;
+      state.reconnectAttempts = 0;
+      state.tokenInvalid = false;
+      clearReconnectTimer();
+      setConnectionBanner('');
       state.failedAutoKeys.delete(candidateKey(merged));
       state.media = { entries: [], dir: null, query: '', loaded: false, loading: false };
       showManualError('');
@@ -639,6 +744,7 @@
 
   function disconnect() {
     stopAutoRefresh();
+    clearReconnectTimer();
     state.connection = null;
     state.snapshot = null;
     state.displays = [];
@@ -646,9 +752,12 @@
     state.configDirty = false;
     state.connectionLost = false;
     state.pollFailures = 0;
+    state.reconnectAttempts = 0;
+    state.tokenInvalid = false;
     state.suppressAutoConnect = true;
     state.media = { entries: [], dir: null, query: '', loaded: false, loading: false };
     closeAllOverlays();
+    setConnectionBanner('');
     showLostNotice('');
     showLandingView();
     renderLandingCandidates();
@@ -657,6 +766,7 @@
 
   async function returnToLandingLost() {
     stopAutoRefresh();
+    clearReconnectTimer();
     state.connectionLost = true;
     state.suppressAutoConnect = false;
     state.connection = null;
@@ -665,6 +775,9 @@
     state.gameConfig = null;
     state.configDirty = false;
     state.pollFailures = 0;
+    state.reconnectAttempts = 0;
+    state.tokenInvalid = false;
+    setConnectionBanner('');
     closeAllOverlays();
     showLandingView();
     showLostNotice('单机存档已关闭或游戏已退出。重新进入存档后会自动连接。');
@@ -707,7 +820,11 @@
       return;
     }
     const seconds = Number(state.settings && state.settings.autoRefreshSeconds);
-    if (state.connectionLost) {
+    if (state.tokenInvalid) {
+      el.textContent = '需要访问令牌';
+    } else if (state.pollFailures > 0 && state.connection) {
+      el.textContent = `重连中（第 ${state.pollFailures} 次）…`;
+    } else if (state.connectionLost) {
       el.textContent = '等待重新连接…';
     } else if (!seconds || seconds <= 0) {
       el.textContent = '手动刷新';
@@ -730,15 +847,19 @@
         if (response.data.config && !state.configDirty) {
           state.gameConfig = response.data.config;
         }
+        const recovered = state.pollFailures > 0 || state.connectionLost || state.tokenInvalid;
         state.pollFailures = 0;
+        state.reconnectAttempts = 0;
+        state.tokenInvalid = false;
         state.connectionLost = false;
+        clearReconnectTimer();
         if (state.connection) {
           state.connection.world = response.data.server?.name || state.connection.world;
           state.connection.platform = response.data.server?.platform || state.connection.platform;
           state.connection.version = response.data.server?.version || state.connection.version;
           state.connection.minecraftVersion = response.data.server?.minecraftVersion || state.connection.minecraftVersion;
         }
-        $('#lostBanner').classList.add('hidden');
+        setConnectionBanner('');
         $('#sideStatusDot').className = 'status-dot online';
         updateRefreshStatus();
         updateChrome();
@@ -753,9 +874,14 @@
         } else {
           updateLiveFields();
         }
+        if (recovered) {
+          toast('已重新连接游戏', 'success');
+        }
         if (manual) {
           toast('状态已刷新', 'success');
         }
+      } else if (response.status === 401) {
+        handlePollFailure(response.error || '访问令牌无效或已更改', { manual, silent, tokenInvalid: true });
       } else {
         handlePollFailure(response.error || '无法读取游戏状态', { manual, silent });
       }
@@ -766,27 +892,47 @@
     }
   }
 
-  function handlePollFailure(message, options) {
+  function handlePollFailure(message, options = {}) {
+    const { manual = false, tokenInvalid = false } = options;
+    if (tokenInvalid) {
+      state.tokenInvalid = true;
+      state.pollFailures = 0;
+      state.connectionLost = true;
+      clearReconnectTimer();
+      stopAutoRefresh();
+      $('#sideStatusDot').className = 'status-dot offline';
+      setConnectionBanner('访问令牌已失效，点击重新输入', 'token');
+      updateRefreshStatus();
+      if (manual) {
+        toast(message, 'error');
+      }
+      return;
+    }
     state.pollFailures += 1;
-    const { manual = false } = options;
+    state.reconnectAttempts += 1;
+    $('#sideStatusDot').className = 'status-dot offline';
     if (manual) {
       toast(message, 'error');
     }
-    if (state.pollFailures >= 2 || manual) {
-      if (options.silent && !manual) {
-        returnToLandingLost();
-      } else if (manual) {
-        state.connectionLost = true;
-        $('#lostBanner').classList.remove('hidden');
-        $('#sideStatusDot').className = 'status-dot offline';
-        updateRefreshStatus();
-        toast(message, 'error');
-      }
-    } else {
-      $('#lostBanner').classList.remove('hidden');
-      $('#sideStatusDot').className = 'status-dot offline';
-      updateRefreshStatus();
+    if (state.pollFailures >= MAX_RECONNECT_ATTEMPTS) {
+      returnToLandingLost();
+      return;
     }
+    if (state.pollFailures >= 2 && isSingleplayerConnection(state.connection)) {
+      window.pw.bridgeState().then((bridge) => {
+        if (!state.connection) {
+          return;
+        }
+        if (!bridge || !bridge.present || !bridge.alive) {
+          returnToLandingLost();
+        }
+      }).catch(() => {
+        // ignore bridge probe failures
+      });
+    }
+    setConnectionBanner(`连接中断，正在重连（第 ${state.pollFailures} 次）…`, 'retry');
+    updateRefreshStatus();
+    scheduleReconnect();
   }
 
   /* ----------------------------------------------------------------------- */
@@ -807,7 +953,7 @@
     $('#navDisplayCount').textContent = String(displayCount);
     const mediaCount = state.media.loaded ? state.media.entries.length : '';
     $('#navMediaCount').textContent = mediaCount === '' ? '' : String(mediaCount);
-    $('#appVersion').textContent = state.info?.version || server.version || '1.8.5';
+    $('#appVersion').textContent = state.info?.version || server.version || '1.8.6';
   }
 
   function navigate(view) {
@@ -1347,6 +1493,20 @@
   /* ----------------------------------------------------------------------- */
 
   const mapImageCache = new Map();
+  const MAP_TERRAIN_RESOLUTION = 80;
+  const MAP_TERRAIN_PADDING = 24;
+  const MAP_TERRAIN_MIN_SPAN = 64;
+  const MAP_TERRAIN_TTL_MS = 45000;
+  const MAP_TERRAIN_RETRY_MS = 15000;
+  const mapTerrain = {
+    key: '',
+    world: '',
+    loading: false,
+    requestId: 0,
+    at: 0,
+    failed: false,
+    image: null
+  };
 
   function mapWorlds() {
     const worlds = [];
@@ -1424,6 +1584,7 @@
             <p>按维度把画框投影到 X/Z 平面：右方向为东（+X），下方向为南（+Z）。拖动平移，滚轮缩放，点击画框直接编辑。</p>
           </div>
           <div class="head-actions">
+            <button class="btn ${map.terrain !== false ? 'btn-soft' : 'btn-ghost'} btn-sm" data-act="map-terrain" title="在地图上绘制 Minecraft 顶部方块地形">${icon('map')}地形</button>
             <button class="btn btn-ghost btn-sm" data-act="map-fit">${icon('crop')}适应全部</button>
             <button class="btn btn-ghost btn-sm" data-act="map-zoom-out">－</button>
             <button class="btn btn-ghost btn-sm" data-act="map-zoom-in">＋</button>
@@ -1434,6 +1595,7 @@
           <div class="map-legend">
             <span class="map-legend-item"><i class="map-swatch filled"></i>已设置画面</span>
             <span class="map-legend-item"><i class="map-swatch empty"></i>空画框</span>
+            <span class="map-legend-item" id="mapTerrainStatus">${mapTerrainStatusText()}</span>
             <span class="map-legend-item">${icon('frame')}${displays.length} 个布局组 · ${withImage} 个已设置</span>
           </div>
         </div>
@@ -1572,6 +1734,191 @@
     return entry.ready ? entry.img : null;
   }
 
+  function mapTerrainEnabled() {
+    const map = ensureMapState();
+    return map.terrain !== false;
+  }
+
+  function mapTerrainBounds() {
+    const displays = mapDisplays();
+    if (displays.length === 0) {
+      return null;
+    }
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const display of displays) {
+      const footprint = mapFootprint(display);
+      minX = Math.min(minX, footprint.x0);
+      maxX = Math.max(maxX, footprint.x1);
+      minZ = Math.min(minZ, footprint.z0);
+      maxZ = Math.max(maxZ, footprint.z1);
+    }
+    minX -= MAP_TERRAIN_PADDING;
+    maxX += MAP_TERRAIN_PADDING;
+    minZ -= MAP_TERRAIN_PADDING;
+    maxZ += MAP_TERRAIN_PADDING;
+    const widen = (min, max) => {
+      const span = max - min + 1;
+      if (span >= MAP_TERRAIN_MIN_SPAN) {
+        return [min, max];
+      }
+      const extra = Math.ceil((MAP_TERRAIN_MIN_SPAN - span) / 2);
+      return [min - extra, max + extra];
+    };
+    [minX, maxX] = widen(minX, maxX);
+    [minZ, maxZ] = widen(minZ, maxZ);
+    return { x0: Math.floor(minX), z0: Math.floor(minZ), x1: Math.ceil(maxX), z1: Math.ceil(maxZ) };
+  }
+
+  function decodeTerrainBytes(text) {
+    const binary = atob(String(text || ''));
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) {
+      bytes[index] = binary.charCodeAt(index);
+    }
+    return bytes;
+  }
+
+  function buildTerrainCanvas(data) {
+    const columns = Number(data.columns) || 0;
+    const rows = Number(data.rows) || 0;
+    const step = Math.max(1, Number(data.step) || 1);
+    if (columns <= 0 || rows <= 0) {
+      return null;
+    }
+    const cells = columns * rows;
+    const heightBytes = decodeTerrainBytes(data.heights);
+    const colorBytes = decodeTerrainBytes(data.colors);
+    if (heightBytes.length < cells * 2 || colorBytes.length < cells * 3) {
+      return null;
+    }
+    const heights = new Int16Array(cells);
+    for (let index = 0; index < cells; index += 1) {
+      heights[index] = ((heightBytes[index * 2] | (heightBytes[index * 2 + 1] << 8)) << 16) >> 16;
+    }
+    const unknownHeight = -32768;
+    const heightAt = (column, row) => heights[
+      Math.max(0, Math.min(rows - 1, row)) * columns + Math.max(0, Math.min(columns - 1, column))
+    ];
+    const canvas = document.createElement('canvas');
+    canvas.width = columns;
+    canvas.height = rows;
+    const context = canvas.getContext('2d');
+    const image = context.createImageData(columns, rows);
+    const pixels = image.data;
+    for (let row = 0; row < rows; row += 1) {
+      for (let column = 0; column < columns; column += 1) {
+        const index = row * columns + column;
+        const offset = index * 4;
+        const height = heights[index];
+        if (height === unknownHeight) {
+          pixels[offset + 3] = 0;
+          continue;
+        }
+        const left = heightAt(column - 1, row) === unknownHeight ? height : heightAt(column - 1, row);
+        const right = heightAt(column + 1, row) === unknownHeight ? height : heightAt(column + 1, row);
+        const up = heightAt(column, row - 1) === unknownHeight ? height : heightAt(column, row - 1);
+        const down = heightAt(column, row + 1) === unknownHeight ? height : heightAt(column, row + 1);
+        const slopeX = (right - left) / (2 * step);
+        const slopeZ = (down - up) / (2 * step);
+        const rawShade = (1 + slopeX + slopeZ) / Math.sqrt(1 + slopeX * slopeX + slopeZ * slopeZ);
+        const shade = Math.max(0.72, Math.min(1.32, 1 + (rawShade - 1) * 0.55));
+        pixels[offset] = Math.max(0, Math.min(255, Math.round(colorBytes[index * 3] * shade)));
+        pixels[offset + 1] = Math.max(0, Math.min(255, Math.round(colorBytes[index * 3 + 1] * shade)));
+        pixels[offset + 2] = Math.max(0, Math.min(255, Math.round(colorBytes[index * 3 + 2] * shade)));
+        pixels[offset + 3] = 255;
+      }
+    }
+    context.putImageData(image, 0, 0);
+    return {
+      canvas,
+      originX: Number(data.originX) || 0,
+      originZ: Number(data.originZ) || 0,
+      step,
+      columns,
+      rows
+    };
+  }
+
+  function mapTerrainStatusText() {
+    if (!mapTerrainEnabled()) {
+      return '地形已关闭';
+    }
+    if (mapTerrain.loading) {
+      return '正在加载地形…';
+    }
+    if (mapTerrain.failed) {
+      return '地形不可用';
+    }
+    if (mapTerrain.image && mapTerrain.world === ((state.mapState && state.mapState.world) || '')) {
+      return `地形 ${mapTerrain.image.columns}×${mapTerrain.image.rows} · 每格 ${mapTerrain.image.step} 格`;
+    }
+    return '等待地形数据…';
+  }
+
+  function updateMapTerrainStatus() {
+    const element = $('#mapTerrainStatus');
+    if (element) {
+      element.textContent = mapTerrainStatusText();
+    }
+  }
+
+  function ensureMapTerrain() {
+    const map = ensureMapState();
+    const world = map.world || '';
+    if (!world || !mapTerrainEnabled() || !state.connection) {
+      return;
+    }
+    const bounds = mapTerrainBounds();
+    if (!bounds) {
+      return;
+    }
+    const key = `${world}|${bounds.x0}|${bounds.z0}|${bounds.x1}|${bounds.z1}`;
+    if (mapTerrain.key !== key) {
+      mapTerrain.requestId += 1;
+      mapTerrain.key = key;
+      mapTerrain.world = world;
+      mapTerrain.loading = false;
+      mapTerrain.at = 0;
+      mapTerrain.failed = false;
+      mapTerrain.image = null;
+    }
+    if (mapTerrain.loading) {
+      return;
+    }
+    const freshFor = mapTerrain.failed ? MAP_TERRAIN_RETRY_MS : MAP_TERRAIN_TTL_MS;
+    if (mapTerrain.at && Date.now() - mapTerrain.at < freshFor) {
+      return;
+    }
+    mapTerrain.loading = true;
+    mapTerrain.at = Date.now();
+    const requestId = mapTerrain.requestId;
+    const query = `world=${encodeURIComponent(world)}&x0=${bounds.x0}&z0=${bounds.z0}&x1=${bounds.x1}&z1=${bounds.z1}&res=${MAP_TERRAIN_RESOLUTION}`;
+    updateMapTerrainStatus();
+    api('GET', `/api/terrain?${query}`).then((response) => {
+      if (requestId !== mapTerrain.requestId) {
+        return;
+      }
+      mapTerrain.loading = false;
+      mapTerrain.at = Date.now();
+      mapTerrain.failed = !(response.ok && response.data && response.data.ok === true);
+      mapTerrain.image = mapTerrain.failed ? null : buildTerrainCanvas(response.data);
+      updateMapTerrainStatus();
+      requestMapDraw();
+    }).catch(() => {
+      if (requestId !== mapTerrain.requestId) {
+        return;
+      }
+      mapTerrain.loading = false;
+      mapTerrain.at = Date.now();
+      mapTerrain.failed = true;
+      updateMapTerrainStatus();
+      requestMapDraw();
+    });
+  }
+
   function drawMap() {
     const runtime = state.mapRuntime;
     const map = state.mapState;
@@ -1600,6 +1947,22 @@
     const xMax = (width - tx) / k;
     const zMin = -ty / k;
     const zMax = (height - ty) / k;
+
+    const terrainVisible = map.terrain !== false && mapTerrain.image && mapTerrain.world === (map.world || '');
+    if (terrainVisible) {
+      const image = mapTerrain.image;
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.globalAlpha = 0.96;
+      ctx.drawImage(
+        image.canvas,
+        toScreenX(image.originX),
+        toScreenY(image.originZ),
+        image.columns * image.step * k,
+        image.rows * image.step * k
+      );
+      ctx.restore();
+    }
 
     const drawGrid = (size, color) => {
       if (size * k < 6) {
@@ -1671,6 +2034,9 @@
       if (selected || hovered) {
         ctx.shadowColor = selected ? 'rgba(248, 157, 19, 0.6)' : 'rgba(255, 255, 255, 0.28)';
         ctx.shadowBlur = selected ? 16 : 10;
+      } else if (terrainVisible) {
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+        ctx.shadowBlur = 8;
       }
       roundRectPath(ctx, sx, sy, w, d, radius);
       ctx.fillStyle = display.hasImage ? 'rgba(248, 157, 19, 0.2)' : 'rgba(148, 141, 132, 0.12)';
@@ -1923,6 +2289,8 @@
       fitMapToDisplays(false);
     }
     bindMapEvents(runtime);
+    ensureMapTerrain();
+    updateMapTerrainStatus();
     requestMapDraw();
   }
 
@@ -2686,6 +3054,8 @@
     const online = !state.connectionLost;
     const gameDir = conn.gameDir || '';
     const mediaDir = state.media.dir || (gameDir ? `${gameDir}\\config\\picturewall` : '未关联');
+    const lanAddresses = Array.isArray(state.snapshot.addresses) ? state.snapshot.addresses : [];
+    const lanText = lanAddresses.length ? lanAddresses.map((address) => `${address}:${conn.port}`).join('  ') : '—';
     const candidatesHtml = state.candidates.length > 0
       ? state.candidates.map((candidate) => {
           const needsToken = Boolean(candidate.needsToken);
@@ -2694,9 +3064,13 @@
             : candidate.online
               ? '<span class="badge badge-success">运行中</span>'
               : '<span class="badge badge-muted">未运行</span>';
-          const meta = needsToken
-            ? `检测到 Picture Wall 管理端口 ${candidate.host}:${candidate.port} · 需要访问令牌或升级模组`
-            : [candidate.platform, candidate.minecraftVersion, candidate.world, candidate.baseUrl.replace(/^https?:\/\//, '')].filter(Boolean).join(' · ');
+          const meta = [
+            candidate.platform,
+            candidate.minecraftVersion,
+            candidate.world,
+            candidate.baseUrl.replace(/^https?:\/\//, ''),
+            needsToken ? '需要访问令牌' : ''
+          ].filter(Boolean).join(' · ');
           return `
           <div class="detected-card ${candidate.online ? 'online' : ''}">
             <div class="detected-icon">${icon(needsToken ? 'plug' : candidate.online ? 'gamepad' : 'monitor')}</div>
@@ -2732,6 +3106,7 @@
                   <div class="kv-row"><span class="kv-key">平台 / 版本</span><span class="kv-value">${escapeHtml(server.platform || '—')} · ${escapeHtml(server.version || '—')}</span></div>
                   <div class="kv-row"><span class="kv-key">Minecraft</span><span class="kv-value">${escapeHtml(server.minecraftVersion || '—')}</span></div>
                   <div class="kv-row"><span class="kv-key">管理地址</span><span class="kv-value mono">${escapeHtml(conn.baseUrl)}</span></div>
+                  <div class="kv-row"><span class="kv-key">局域网地址</span><span class="kv-value mono">${escapeHtml(lanText)}</span></div>
                   <div class="kv-row"><span class="kv-key">游戏目录</span><span class="kv-value mono">${escapeHtml(gameDir || '未关联')}</span></div>
                   <div class="kv-row"><span class="kv-key">媒体目录</span><span class="kv-value mono">${escapeHtml(mediaDir)}</span></div>
                   <div class="kv-row"><span class="kv-key">配置文件</span><span class="kv-value mono">${escapeHtml(server.configPath || conn.configPath || '—')}</span></div>
@@ -2781,7 +3156,7 @@
               <div class="panel-body">
                 <div class="help-list">
                   <div class="help-step"><span class="help-num">1</span><div><strong>先进入单机存档</strong><span>模组只会在单人世界运行时写入桥接文件；停留在标题界面不会启动面板。</span></div></div>
-                  <div class="help-step"><span class="help-num">2</span><div><strong>使用 1.8.5 模组</strong><span>客户端既会读取 <span class="mono">%APPDATA%/PictureWall/bridge.json</span>，也会自动扫描本机 <span class="mono">127.0.0.1</span> 端口读取 <span class="mono">/api/bridge</span>，无需手动配置也能连接。</span></div></div>
+                  <div class="help-step"><span class="help-num">2</span><div><strong>使用 1.8.6 模组</strong><span>客户端既会读取 <span class="mono">%APPDATA%/PictureWall/bridge.json</span>，也会自动扫描本机 <span class="mono">127.0.0.1</span> 端口读取 <span class="mono">/api/bridge</span>，无需手动配置也能连接。</span></div></div>
                   <div class="help-step"><span class="help-num">3</span><div><strong>端口被占用或已禁用</strong><span>连接后可在「设置 → 游戏内配置」直接修改 <span class="mono">enabled</span>、<span class="mono">host</span>、<span class="mono">port</span> 与 <span class="mono">token</span>；也可以手动编辑 <span class="mono">config/picturewall-web.properties</span> 后重新进入存档。</span></div></div>
                 </div>
               </div>
@@ -2835,7 +3210,7 @@
             <div class="detected-empty">
               ${icon('info')}
               <strong>当前模组未提供配置接口</strong>
-              <span>升级到 Picture Wall 1.8.5 模组后，客户端会自动读取并可在此修改管理面板配置。</span>
+              <span>升级到 Picture Wall 1.8.6 模组后，客户端会自动读取并可在此修改管理面板配置。</span>
             </div>
           </div>
         </section>`;
@@ -3157,11 +3532,11 @@
             <section class="panel-card">
               <div class="panel-head">
                 <div><h3>${icon('info')}关于桌面客户端</h3><p>Picture Wall Desktop</p></div>
-                <span class="badge badge-amber">v${escapeHtml(info.version || '1.8.5')}</span>
+                <span class="badge badge-amber">v${escapeHtml(info.version || '1.8.6')}</span>
               </div>
               <div class="panel-body">
                 <div class="kv-list">
-                  <div class="kv-row"><span class="kv-key">客户端版本</span><span class="kv-value amber">${escapeHtml(info.version || '1.8.5')}</span></div>
+                  <div class="kv-row"><span class="kv-key">客户端版本</span><span class="kv-value amber">${escapeHtml(info.version || '1.8.6')}</span></div>
                   <div class="kv-row"><span class="kv-key">Electron</span><span class="kv-value">${escapeHtml(info.electron || '—')}</span></div>
                   <div class="kv-row"><span class="kv-key">Chromium</span><span class="kv-value">${escapeHtml(info.chrome || '—')}</span></div>
                   <div class="kv-row"><span class="kv-key">系统</span><span class="kv-value">${escapeHtml(`${info.platform || ''} ${info.arch || ''}`.trim())}</span></div>
@@ -3299,15 +3674,16 @@
     const html = `
       <div class="modal" role="dialog" aria-label="如何连接">
         <div class="modal-head">
-          <div><h2>如何连接单机世界？</h2><p>Picture Wall 桌面客户端会像 Linker 一样连接运行中的本地模组</p></div>
+          <div><h2>如何连接单机世界或服务器？</h2><p>Picture Wall 桌面客户端会像 Linker 一样连接运行中的模组或服务端插件</p></div>
           <button class="icon-btn" data-act="close-overlay" title="关闭">${icon('x')}</button>
         </div>
         <div class="modal-body">
           <div class="help-list">
-            <div class="help-step"><span class="help-num">1</span><div><strong>安装 1.8.5 模组并进入存档</strong><span>把对应加载器的 Picture Wall 模组放入 Minecraft 实例的 mods 目录，启动游戏并进入任意单机存档。</span></div></div>
+            <div class="help-step"><span class="help-num">1</span><div><strong>安装模组并进入存档</strong><span>把对应加载器的 Picture Wall 模组放入 Minecraft 实例的 mods 目录，启动游戏并进入任意单机存档；服务端可使用同版本的 Forge / NeoForge 模组或 Spigot / Paper / Leaf 插件。</span></div></div>
             <div class="help-step"><span class="help-num">2</span><div><strong>等待自动发现</strong><span>模组启动管理面板后会在 <span class="mono">${escapeHtml(info.bridgeFile || '%APPDATA%/PictureWall/bridge.json')}</span> 写入本地桥接信息，客户端会立即出现「运行中」卡片。</span></div></div>
-            <div class="help-step"><span class="help-num">3</span><div><strong>手动读取游戏目录</strong><span>如果自动发现没有出现，点击「选择游戏目录」选中包含 <span class="mono">config/picturewall-web.properties</span> 的目录（例如 <span class="mono">.minecraft</span> 或版本隔离目录），客户端会读取地址、端口与令牌。</span></div></div>
-            <div class="help-step"><span class="help-num">4</span><div><strong>或者手动输入令牌</strong><span>打开 <span class="mono">config/picturewall-web.properties</span>，将 <span class="mono">host</span>、<span class="mono">port</span> 与 <span class="mono">token</span> 填入连接卡片即可。</span></div></div>
+            <div class="help-step"><span class="help-num">3</span><div><strong>局域网服务器自动出现</strong><span>服务端管理面板启动后会每隔几秒在局域网广播自身地址，同一网络内的桌面客户端会看到「局域网 · 世界名」卡片；使用过的服务器保存令牌后可在下次自动连接。</span></div></div>
+            <div class="help-step"><span class="help-num">4</span><div><strong>选择服务器或游戏目录</strong><span>点击「选择游戏目录」选中包含 <span class="mono">config/picturewall-web.properties</span> 的 Minecraft 目录，或包含 <span class="mono">plugins/PictureWall/config.yml</span> 的服务器目录，客户端会读取地址、端口与令牌。</span></div></div>
+            <div class="help-step"><span class="help-num">5</span><div><strong>手动连接</strong><span>可直接粘贴 <span class="mono">地址:端口#令牌</span> 或分别填写 <span class="mono">host</span>、<span class="mono">port</span> 与 <span class="mono">token</span>；若配置的端口被占用，客户端会自动在后续 10 个端口中寻找管理面板。</span></div></div>
           </div>
         </div>
         <div class="modal-foot">
@@ -3439,6 +3815,12 @@
         renderView();
         break;
       }
+      case 'map-terrain': {
+        const map = ensureMapState();
+        map.terrain = map.terrain === false;
+        renderView();
+        break;
+      }
       case 'map-fit':
         fitMapToDisplays(true);
         break;
@@ -3470,6 +3852,20 @@
         break;
       case 'refresh-state':
         await refreshState({ manual: true });
+        break;
+      case 'connection-banner':
+        if (state.tokenInvalid) {
+          navigate('connection');
+          setTimeout(() => {
+            const input = $('#connToken');
+            if (input) {
+              input.focus();
+              input.select();
+            }
+          }, 80);
+        } else {
+          await refreshState({ manual: true });
+        }
         break;
       case 'discover-refresh':
         element.classList.add('spinning');

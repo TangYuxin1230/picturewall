@@ -270,8 +270,8 @@
     if (!state) return;
     const server = state.server;
     const panel = state.panel || {};
-    setText("sideVersion", `v${server.version || "1.8.5"}`);
-    setText("serverVersion", server.version || "1.8.5");
+    setText("sideVersion", `v${server.version || "1.8.6"}`);
+    setText("serverVersion", server.version || "1.8.6");
     setText("platformPill", server.platform || "Picture Wall");
     setText("navDisplayCount", String(server.frameCount || (state.displays ? state.displays.length : 0)));
     renderDashboard();
@@ -389,8 +389,14 @@
     const server = state.server;
     const panel = state.panel || {};
     const config = state.config || null;
+    const port = window.location.port || (window.location.protocol === "https:" ? "443" : "80");
+    const addresses = Array.isArray(state.addresses) ? state.addresses : [];
+    const lanAddresses = addresses.length
+      ? addresses.map((address) => `${window.location.protocol}//${address}:${port}`).join("  ")
+      : "-";
     const panelRows = [
       ["当前面板地址", `${window.location.protocol}//${window.location.host}`],
+      ["局域网访问地址", lanAddresses],
       ["配置监听地址", `${config && config.host ? config.host : panel.host || "0.0.0.0"}:${config && config.port ? config.port : panel.port || 8765}`],
       ["访问令牌", "已启用（已隐藏）"],
       ["配置文件", server.configPath || (config && config.configPath) || "-"]
@@ -407,7 +413,7 @@
       : `可直接在上方修改并应用，也可以编辑 <code>config/picturewall-web.properties</code> 后重启服务器生效。`);
 
     const aboutRows = [
-      ["插件 / 模组版本", `v${server.version || "1.8.5"}`],
+      ["插件 / 模组版本", `v${server.version || "1.8.6"}`],
       ["平台", server.platform || "-"],
       ["Minecraft", server.minecraftVersion || "-"],
       ["画框数量", String(server.frameCount)],
@@ -421,6 +427,20 @@
   const mapImages = new Map();
   let mapState = null;
   let mapRuntime = null;
+  const MAP_TERRAIN_RESOLUTION = 80;
+  const MAP_TERRAIN_PADDING = 24;
+  const MAP_TERRAIN_MIN_SPAN = 64;
+  const MAP_TERRAIN_TTL_MS = 45000;
+  const MAP_TERRAIN_RETRY_MS = 15000;
+  const mapTerrain = {
+    key: "",
+    world: "",
+    loading: false,
+    requestId: 0,
+    at: 0,
+    failed: false,
+    image: null
+  };
 
   function mapWorldLabel(world) {
     if (!world) return "未知维度";
@@ -491,6 +511,170 @@
     return { x0, x1, z0, z1, columns, rows, facing };
   }
 
+  function mapTerrainEnabled() {
+    const map = ensureMapState();
+    return map.terrain !== false;
+  }
+
+  function mapTerrainBounds() {
+    const displays = mapDisplays();
+    if (displays.length === 0) return null;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const display of displays) {
+      const footprint = mapFootprint(display);
+      minX = Math.min(minX, footprint.x0);
+      maxX = Math.max(maxX, footprint.x1);
+      minZ = Math.min(minZ, footprint.z0);
+      maxZ = Math.max(maxZ, footprint.z1);
+    }
+    minX -= MAP_TERRAIN_PADDING;
+    maxX += MAP_TERRAIN_PADDING;
+    minZ -= MAP_TERRAIN_PADDING;
+    maxZ += MAP_TERRAIN_PADDING;
+    const widen = (min, max) => {
+      const span = max - min + 1;
+      if (span >= MAP_TERRAIN_MIN_SPAN) return [min, max];
+      const extra = Math.ceil((MAP_TERRAIN_MIN_SPAN - span) / 2);
+      return [min - extra, max + extra];
+    };
+    [minX, maxX] = widen(minX, maxX);
+    [minZ, maxZ] = widen(minZ, maxZ);
+    return { x0: Math.floor(minX), z0: Math.floor(minZ), x1: Math.ceil(maxX), z1: Math.ceil(maxZ) };
+  }
+
+  function decodeTerrainBytes(text) {
+    const binary = atob(String(text || ""));
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) {
+      bytes[index] = binary.charCodeAt(index);
+    }
+    return bytes;
+  }
+
+  function buildTerrainCanvas(data) {
+    const columns = Number(data.columns) || 0;
+    const rows = Number(data.rows) || 0;
+    const step = Math.max(1, Number(data.step) || 1);
+    if (columns <= 0 || rows <= 0) return null;
+    const cells = columns * rows;
+    const heightBytes = decodeTerrainBytes(data.heights);
+    const colorBytes = decodeTerrainBytes(data.colors);
+    if (heightBytes.length < cells * 2 || colorBytes.length < cells * 3) return null;
+    const heights = new Int16Array(cells);
+    for (let index = 0; index < cells; index += 1) {
+      heights[index] = ((heightBytes[index * 2] | (heightBytes[index * 2 + 1] << 8)) << 16) >> 16;
+    }
+    const unknownHeight = -32768;
+    const heightAt = (column, row) => heights[
+      Math.max(0, Math.min(rows - 1, row)) * columns + Math.max(0, Math.min(columns - 1, column))
+    ];
+    const canvas = document.createElement("canvas");
+    canvas.width = columns;
+    canvas.height = rows;
+    const context = canvas.getContext("2d");
+    const pixels = context.createImageData(columns, rows);
+    const data8 = pixels.data;
+    for (let row = 0; row < rows; row += 1) {
+      for (let column = 0; column < columns; column += 1) {
+        const index = row * columns + column;
+        const offset = index * 4;
+        const height = heights[index];
+        if (height === unknownHeight) {
+          data8[offset + 3] = 0;
+          continue;
+        }
+        const left = heightAt(column - 1, row) === unknownHeight ? height : heightAt(column - 1, row);
+        const right = heightAt(column + 1, row) === unknownHeight ? height : heightAt(column + 1, row);
+        const up = heightAt(column, row - 1) === unknownHeight ? height : heightAt(column, row - 1);
+        const down = heightAt(column, row + 1) === unknownHeight ? height : heightAt(column, row + 1);
+        const slopeX = (right - left) / (2 * step);
+        const slopeZ = (down - up) / (2 * step);
+        const rawShade = (1 + slopeX + slopeZ) / Math.sqrt(1 + slopeX * slopeX + slopeZ * slopeZ);
+        const shade = Math.max(0.72, Math.min(1.32, 1 + (rawShade - 1) * 0.55));
+        data8[offset] = Math.max(0, Math.min(255, Math.round(colorBytes[index * 3] * shade)));
+        data8[offset + 1] = Math.max(0, Math.min(255, Math.round(colorBytes[index * 3 + 1] * shade)));
+        data8[offset + 2] = Math.max(0, Math.min(255, Math.round(colorBytes[index * 3 + 2] * shade)));
+        data8[offset + 3] = 255;
+      }
+    }
+    context.putImageData(pixels, 0, 0);
+    return {
+      canvas,
+      originX: Number(data.originX) || 0,
+      originZ: Number(data.originZ) || 0,
+      step,
+      columns,
+      rows
+    };
+  }
+
+  function mapTerrainStatusText() {
+    if (!mapTerrainEnabled()) return "地形已关闭";
+    if (mapTerrain.loading) return "正在加载地形…";
+    if (mapTerrain.failed) return "地形不可用";
+    if (mapTerrain.image && mapTerrain.world === ((mapState && mapState.world) || "")) {
+      return `地形 ${mapTerrain.image.columns}×${mapTerrain.image.rows} · 每格 ${mapTerrain.image.step} 格`;
+    }
+    return "等待地形数据…";
+  }
+
+  function updateMapTerrainStatus() {
+    const element = $("mapTerrainStatus");
+    if (element) element.textContent = mapTerrainStatusText();
+    const button = $("mapTerrain");
+    if (button) {
+      const enabled = mapTerrainEnabled();
+      button.classList.toggle("btn-primary", enabled);
+      button.classList.toggle("btn-subtle", !enabled);
+    }
+  }
+
+  function ensureMapTerrain() {
+    if (!state || currentRoute !== "map") return;
+    const map = ensureMapState();
+    const world = map.world || "";
+    if (!world || !mapTerrainEnabled()) return;
+    const bounds = mapTerrainBounds();
+    if (!bounds) return;
+    const key = `${world}|${bounds.x0}|${bounds.z0}|${bounds.x1}|${bounds.z1}`;
+    if (mapTerrain.key !== key) {
+      mapTerrain.requestId += 1;
+      mapTerrain.key = key;
+      mapTerrain.world = world;
+      mapTerrain.loading = false;
+      mapTerrain.at = 0;
+      mapTerrain.failed = false;
+      mapTerrain.image = null;
+    }
+    if (mapTerrain.loading) return;
+    const freshFor = mapTerrain.failed ? MAP_TERRAIN_RETRY_MS : MAP_TERRAIN_TTL_MS;
+    if (mapTerrain.at && Date.now() - mapTerrain.at < freshFor) return;
+    mapTerrain.loading = true;
+    mapTerrain.at = Date.now();
+    const requestId = mapTerrain.requestId;
+    const query = `world=${encodeURIComponent(world)}&x0=${bounds.x0}&z0=${bounds.z0}&x1=${bounds.x1}&z1=${bounds.z1}&res=${MAP_TERRAIN_RESOLUTION}`;
+    updateMapTerrainStatus();
+    api(`/api/terrain?${query}`).then((data) => {
+      if (requestId !== mapTerrain.requestId) return;
+      mapTerrain.loading = false;
+      mapTerrain.at = Date.now();
+      mapTerrain.failed = false;
+      mapTerrain.image = buildTerrainCanvas(data);
+      updateMapTerrainStatus();
+      requestMapDraw();
+    }).catch(() => {
+      if (requestId !== mapTerrain.requestId) return;
+      mapTerrain.loading = false;
+      mapTerrain.at = Date.now();
+      mapTerrain.failed = true;
+      updateMapTerrainStatus();
+      requestMapDraw();
+    });
+  }
+
   function renderMap(resetView) {
     if (!state) return;
     const map = ensureMapState();
@@ -503,6 +687,7 @@
     setText("mapSummary", `${displays.length} 个布局组 · ${withImage} 个已设置`);
     const empty = $("mapEmpty");
     if (empty) empty.hidden = displays.length > 0;
+    updateMapTerrainStatus();
     mountMap(Boolean(resetView));
   }
 
@@ -634,6 +819,22 @@
     const zMin = -ty / k;
     const zMax = (height - ty) / k;
 
+    const terrainVisible = mapState.terrain !== false && mapTerrain.image && mapTerrain.world === (mapState.world || "");
+    if (terrainVisible) {
+      const image = mapTerrain.image;
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.globalAlpha = 0.96;
+      ctx.drawImage(
+        image.canvas,
+        toScreenX(image.originX),
+        toScreenY(image.originZ),
+        image.columns * image.step * k,
+        image.rows * image.step * k
+      );
+      ctx.restore();
+    }
+
     const drawGrid = (size, color) => {
       if (size * k < 6) return;
       ctx.beginPath();
@@ -698,6 +899,9 @@
       if (selected || hovered) {
         ctx.shadowColor = selected ? "rgba(248, 157, 19, 0.6)" : "rgba(255, 255, 255, 0.28)";
         ctx.shadowBlur = selected ? 16 : 10;
+      } else if (terrainVisible) {
+        ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
+        ctx.shadowBlur = 8;
       }
       roundRectPath(ctx, sx, sy, w, d, radius);
       ctx.fillStyle = display.hasImage ? "rgba(248, 157, 19, 0.2)" : "rgba(148, 141, 132, 0.12)";
@@ -934,6 +1138,8 @@
     if (resetView || !map.k || map.fittedWorld !== (map.world || "")) {
       fitMapToDisplays(false);
     }
+    ensureMapTerrain();
+    updateMapTerrainStatus();
     requestMapDraw();
   }
 
@@ -1191,6 +1397,13 @@
     $("mapZoomIn").addEventListener("click", () => zoomMap(1.35));
     $("mapZoomOut").addEventListener("click", () => zoomMap(1 / 1.35));
     $("mapFit").addEventListener("click", () => fitMapToDisplays(true));
+    $("mapTerrain").addEventListener("click", () => {
+      const map = ensureMapState();
+      map.terrain = map.terrain === false;
+      updateMapTerrainStatus();
+      ensureMapTerrain();
+      requestMapDraw();
+    });
     window.addEventListener("resize", () => {
       if (mapRuntime && currentRoute === "map") {
         resizeMapCanvas();

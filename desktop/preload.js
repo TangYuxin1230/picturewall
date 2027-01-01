@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('pw', {
   info: () => ipcRenderer.invoke('app:info'),
   discover: () => ipcRenderer.invoke('connect:discover'),
+  bridgeState: () => ipcRenderer.invoke('connect:bridgeState'),
   probeGameDir: (gameDir) => ipcRenderer.invoke('connection:probeGameDir', gameDir),
   chooseGameDir: () => ipcRenderer.invoke('dialog:chooseGameDir'),
   request: (options) => ipcRenderer.invoke('api:request', options),

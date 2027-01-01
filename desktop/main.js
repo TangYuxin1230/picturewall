@@ -12,6 +12,7 @@ const {
   shell
 } = require('electron');
 const crypto = require('crypto');
+const dgram = require('dgram');
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -21,11 +22,15 @@ const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.tif
 const VIDEO_EXTENSIONS = new Set(['.mp4']);
 const MAX_MEDIA_BYTES = 50 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 8000;
+const LAN_BEACON_PORT = 47823;
+const LAN_BEACON_TTL_MS = 12000;
 
 let mainWindow = null;
 let tray = null;
 let isQuitting = false;
 let mediaRoot = null;
+let beaconSocket = null;
+const lanBeacons = new Map();
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -280,8 +285,36 @@ async function probePortForBridge(port) {
   });
 }
 
+async function probePanelPort(host, port, timeoutMs = 600) {
+  const baseUrl = buildBaseUrl(host, port);
+  const health = await probeHealth(baseUrl, timeoutMs);
+  return health ? { port, baseUrl, health } : null;
+}
+
+async function resolvePanelPort(host, port, attempts = 10, timeoutMs = 600) {
+  const ports = [];
+  for (let step = 0; step <= attempts; step += 1) {
+    const candidatePort = port + step;
+    if (candidatePort > 0 && candidatePort <= 65535) {
+      ports.push(candidatePort);
+    }
+  }
+  const results = await Promise.all(ports.map((candidatePort) => probePanelPort(host, candidatePort, timeoutMs)));
+  return results.find(Boolean) || null;
+}
+
 async function probeCandidateHealth(candidate, timeoutMs = 600) {
-  const health = await probeHealth(candidate.baseUrl, timeoutMs);
+  let health = await probeHealth(candidate.baseUrl, timeoutMs);
+  if (!health && candidate.source !== 'bridge') {
+    // The panel falls back to the next 10 ports when the configured port is already in use.
+    const resolved = await resolvePanelPort(candidate.host, candidate.port + 1, 9, timeoutMs);
+    if (resolved) {
+      candidate.port = resolved.port;
+      candidate.baseUrl = resolved.baseUrl;
+      health = resolved.health;
+      candidate.portResolved = true;
+    }
+  }
   candidate.online = Boolean(health);
   if (health && health.version) {
     candidate.version = health.version;
@@ -302,6 +335,82 @@ function processAlive(pid) {
   } catch (error) {
     return error && error.code === 'EPERM';
   }
+}
+
+function startBeaconListener() {
+  if (beaconSocket) {
+    return;
+  }
+  try {
+    const socket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    socket.on('error', () => {
+      // keep the app usable even when UDP is unavailable
+    });
+    socket.on('message', (message, rinfo) => {
+      try {
+        const data = JSON.parse(message.toString('utf8'));
+        if (!data || data.app !== 'PictureWall' || !data.port) {
+          return;
+        }
+        const port = Number.parseInt(data.port, 10);
+        const host = String(data.host || rinfo.address || '').trim();
+        if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
+          return;
+        }
+        const baseUrl = buildBaseUrl(host, port);
+        lanBeacons.set(baseUrl, { data, host, port, baseUrl, lastSeen: Date.now() });
+      } catch {
+        // ignore malformed beacons
+      }
+    });
+    socket.bind(LAN_BEACON_PORT, () => {
+      try {
+        socket.setBroadcast(true);
+      } catch {
+        // broadcast is optional
+      }
+    });
+    beaconSocket = socket;
+  } catch {
+    beaconSocket = null;
+  }
+}
+
+function stopBeaconListener() {
+  const socket = beaconSocket;
+  beaconSocket = null;
+  if (socket) {
+    try {
+      socket.close();
+    } catch {
+      // already closed
+    }
+  }
+}
+
+function findSavedToken(host, port, world, platform) {
+  const settings = loadSettings();
+  const entries = [settings.lastConnection, ...(settings.savedConnections || [])].filter(Boolean);
+  const baseUrl = buildBaseUrl(host, port);
+  for (const entry of entries) {
+    if (!entry.baseUrl || !entry.token) {
+      continue;
+    }
+    if (entry.baseUrl === baseUrl || (entry.host === host && Number(entry.port) === Number(port))) {
+      return entry.token;
+    }
+  }
+  if (world) {
+    for (const entry of entries) {
+      if (!entry.token) {
+        continue;
+      }
+      if (entry.world === world && (!platform || !entry.platform || entry.platform === platform)) {
+        return entry.token;
+      }
+    }
+  }
+  return '';
 }
 
 function readBridgeRawCandidate() {
@@ -335,6 +444,36 @@ function readBridgeRawCandidate() {
   });
 }
 
+function parseWebPanelYaml(text) {
+  const result = {};
+  let inPanel = false;
+  for (const rawLine of String(text || '').split(/\r?\n/)) {
+    const line = rawLine.replace(/\s+#.*$/, '').replace(/\s+$/, '');
+    if (!line.trim()) {
+      continue;
+    }
+    const indent = line.length - line.trimStart().length;
+    const content = line.trim();
+    if (indent === 0) {
+      inPanel = /^web-panel\s*:\s*$/.test(content);
+      continue;
+    }
+    if (!inPanel) {
+      continue;
+    }
+    const match = content.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
+    if (!match) {
+      continue;
+    }
+    let value = match[2].trim();
+    if (value.length >= 2 && ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))) {
+      value = value.slice(1, -1);
+    }
+    result[match[1]] = value;
+  }
+  return result;
+}
+
 function readGameDirCandidates(gameDir, source) {
   const root = path.resolve(gameDir);
   const results = [];
@@ -352,19 +491,29 @@ function readGameDirCandidates(gameDir, source) {
     }
   }
   const seen = new Set();
+  const pushCandidate = (candidate) => {
+    if (!candidate.token) {
+      return;
+    }
+    const key = `${candidate.baseUrl}|${candidate.token}`;
+    if (seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    results.push(candidate);
+  };
   for (const configRoot of configRoots) {
     const propertiesPath = path.join(configRoot, 'config', 'picturewall-web.properties');
-    if (seen.has(propertiesPath) || !fs.existsSync(propertiesPath)) {
+    if (!fs.existsSync(propertiesPath)) {
       continue;
     }
-    seen.add(propertiesPath);
     try {
       const props = parseProperties(fs.readFileSync(propertiesPath, 'utf8'));
       if (String(props.enabled || 'true').toLowerCase() === 'false') {
         continue;
       }
       const gameRoot = path.resolve(configRoot);
-      const candidate = candidateFromValues({
+      pushCandidate(candidateFromValues({
         source,
         host: props.host || '0.0.0.0',
         port: props.port || 8765,
@@ -372,9 +521,26 @@ function readGameDirCandidates(gameDir, source) {
         gameDir: gameRoot,
         configPath: propertiesPath,
         name: path.basename(gameRoot) === '.minecraft' ? `Minecraft · ${path.basename(root)}` : `Minecraft 实例 · ${path.basename(gameRoot)}`
-      });
-      if (candidate.token) {
-        results.push(candidate);
+      }));
+    } catch {
+      // ignore invalid config
+    }
+  }
+  const spigotConfig = path.join(root, 'plugins', 'PictureWall', 'config.yml');
+  if (fs.existsSync(spigotConfig)) {
+    try {
+      const panel = parseWebPanelYaml(fs.readFileSync(spigotConfig, 'utf8'));
+      if (String(panel.enabled || 'true').toLowerCase() !== 'false') {
+        pushCandidate(candidateFromValues({
+          source,
+          host: panel.host || '0.0.0.0',
+          port: panel.port || 8765,
+          token: panel.token || '',
+          platform: 'Spigot / Paper / Leaf',
+          gameDir: root,
+          configPath: spigotConfig,
+          name: `服务器 · ${path.basename(root)}`
+        }));
       }
     } catch {
       // ignore invalid config
@@ -406,6 +572,34 @@ async function discoverCandidates() {
     for (const candidate of readGameDirCandidates(dir, 'gameDir')) {
       rawCandidates.push(candidate);
     }
+  }
+
+  const now = Date.now();
+  for (const [key, entry] of [...lanBeacons.entries()]) {
+    if (now - entry.lastSeen > LAN_BEACON_TTL_MS) {
+      lanBeacons.delete(key);
+      continue;
+    }
+    const data = entry.data || {};
+    if (data.singleplayer) {
+      continue;
+    }
+    const token = findSavedToken(entry.host, entry.port, data.world, data.platform);
+    rawCandidates.push(candidateFromValues({
+      source: 'lan',
+      host: entry.host,
+      port: entry.port,
+      baseUrl: entry.baseUrl,
+      token,
+      platform: data.platform,
+      version: data.version,
+      minecraftVersion: data.minecraftVersion,
+      world: data.world,
+      singleplayer: false,
+      needsToken: !token,
+      updatedAt: entry.lastSeen,
+      name: `局域网 · ${data.world || data.platform || entry.host}`
+    }));
   }
 
   const portScanPromise = (async () => {
@@ -440,7 +634,7 @@ async function discoverCandidates() {
   ]);
 
   const unique = new Map();
-  const sourcePriority = { bridge: 0, port: 1, manual: 2, saved: 3, gameDir: 4 };
+  const sourcePriority = { bridge: 0, lan: 1, port: 1, manual: 2, saved: 3, gameDir: 4 };
   const all = [...probedRaw, ...probedPorts];
   all.sort((a, b) =>
     Number(b.online) - Number(a.online) ||
@@ -694,20 +888,56 @@ function registerIpc() {
     }
   });
 
+  ipcMain.handle('connect:bridgeState', () => {
+    const file = bridgeFile();
+    if (!fs.existsSync(file)) {
+      return { present: false, alive: false };
+    }
+    const data = readJson(file, null);
+    if (!data || data.app !== 'PictureWall') {
+      return { present: false, alive: false };
+    }
+    return {
+      present: true,
+      alive: processAlive(Number(data.pid)),
+      port: Number(data.port) || 0,
+      token: data.token || ''
+    };
+  });
+
+  ipcMain.handle('connect:resolvePort', async (_event, payload) => {
+    try {
+      const host = normalizeHost(payload && payload.host);
+      const port = Number.parseInt(payload && payload.port, 10) || 8765;
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        return { ok: false, error: '端口无效' };
+      }
+      const resolved = await resolvePanelPort(host, port, 10, 700);
+      if (!resolved) {
+        return { ok: false, error: `未在 ${host} 的 ${port}-${Math.min(65535, port + 10)} 端口找到 Picture Wall 管理面板` };
+      }
+      return {
+        ok: true,
+        port: resolved.port,
+        baseUrl: resolved.baseUrl,
+        version: resolved.health.version || '',
+        shifted: resolved.port !== port
+      };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  });
+
   ipcMain.handle('connection:probeGameDir', async (_event, gameDir) => {
     if (!gameDir) {
       return { ok: false, error: '未选择目录', candidates: [] };
     }
     const candidates = readGameDirCandidates(gameDir, 'gameDir');
     for (const candidate of candidates) {
-      const health = await probeHealth(candidate.baseUrl);
-      candidate.online = Boolean(health);
-      if (health && health.version) {
-        candidate.version = health.version;
-      }
+      await probeCandidateHealth(candidate, 800);
     }
     if (candidates.length === 0) {
-      return { ok: false, error: '该目录下没有找到 config/picturewall-web.properties', candidates: [] };
+      return { ok: false, error: '该目录下没有找到 config/picturewall-web.properties 或 plugins/PictureWall/config.yml', candidates: [] };
     }
     saveSettings({ gameDir: path.resolve(gameDir) });
     return { ok: true, candidates };
@@ -931,6 +1161,7 @@ function createWindow() {
 app.whenReady().then(() => {
   registerIpc();
   registerMediaProtocol();
+  startBeaconListener();
   createWindow();
   createTray();
   app.on('activate', () => {
@@ -944,6 +1175,7 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  stopBeaconListener();
 });
 
 app.on('window-all-closed', () => {

@@ -1,10 +1,13 @@
 package com.rong.picturewall.spigot;
 
+import com.rong.picturewall.web.AdminBeacon;
+import com.rong.picturewall.web.AdminBlockColors;
 import com.rong.picturewall.web.AdminConfig;
 import com.rong.picturewall.web.AdminConfigView;
 import com.rong.picturewall.web.AdminDisplay;
 import com.rong.picturewall.web.AdminPanelSource;
 import com.rong.picturewall.web.AdminSnapshot;
+import com.rong.picturewall.web.AdminTerrain;
 import com.rong.picturewall.web.AdminWebServer;
 import java.io.File;
 import java.io.IOException;
@@ -21,12 +24,13 @@ import java.util.concurrent.TimeoutException;
 import java.util.logging.Logger;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 
 final class SpigotWebAdmin {
    private static final Logger WEB_LOG = Logger.getLogger("picturewall-web");
-   private static final String VERSION = "1.8.5";
+   private static final String VERSION = "1.8.6";
    private static final String PLATFORM = "Spigot / Paper / Leaf";
    private final PictureWallPlugin plugin;
    private volatile AdminWebServer server;
@@ -48,10 +52,25 @@ final class SpigotWebAdmin {
          return false;
       }
       this.server = created;
+      String worldName = "";
+      try {
+         if (!Bukkit.getWorlds().isEmpty()) {
+            worldName = Bukkit.getWorlds().get(0).getName();
+         }
+      } catch (RuntimeException ignored) {
+         // worlds are not available yet
+      }
+      String bukkitVersion = Bukkit.getBukkitVersion();
+      String minecraftVersion = bukkitVersion == null ? "1.21.1" : bukkitVersion.split("-")[0];
+      AdminBeacon.start(
+         WEB_LOG,
+         AdminBeacon.payload(VERSION, PLATFORM, minecraftVersion, worldName, created.port(), false)
+      );
       return true;
    }
 
    void stop() {
+      AdminBeacon.stop();
       if (this.server != null) {
          this.server.stop();
          this.server = null;
@@ -275,6 +294,47 @@ final class SpigotWebAdmin {
          } catch (RuntimeException exception) {
             return Result.error("重载失败: " + exception.getMessage());
          }
+      }
+
+      @Override
+      public AdminTerrain terrain(String worldName, int minX, int minZ, int maxX, int maxZ, int resolution) {
+         return SpigotWebAdmin.this.callOnMain(() -> {
+            World world = Bukkit.getWorld(worldName);
+            if (world == null) {
+               throw new IllegalArgumentException("找不到世界：" + worldName);
+            }
+            int spanX = Math.max(1, maxX - minX + 1);
+            int spanZ = Math.max(1, maxZ - minZ + 1);
+            int step = AdminTerrain.stepFor(spanX, spanZ, resolution);
+            int columns = AdminTerrain.cellsFor(spanX, step);
+            int rows = AdminTerrain.cellsFor(spanZ, step);
+            int[] heights = new int[columns * rows];
+            int[] colors = new int[columns * rows];
+            for (int row = 0; row < rows; row++) {
+               int z = AdminTerrain.sampleCenter(minZ, row, step);
+               for (int column = 0; column < columns; column++) {
+                  int x = AdminTerrain.sampleCenter(minX, column, step);
+                  int index = row * columns + column;
+                  heights[index] = AdminTerrain.UNKNOWN_HEIGHT;
+                  colors[index] = -1;
+                  if (!world.isChunkLoaded(x >> 4, z >> 4)) {
+                     continue;
+                  }
+                  int topY = world.getHighestBlockYAt(x, z);
+                  if (topY < world.getMinHeight()) {
+                     continue;
+                  }
+                  Material type = world.getBlockAt(x, topY, z).getType();
+                  if (type.isAir()) {
+                     continue;
+                  }
+                  String name = type.getKey().getKey();
+                  heights[index] = topY;
+                  colors[index] = AdminBlockColors.colorFor(name);
+               }
+            }
+            return new AdminTerrain(worldName, minX, minZ, step, columns, rows, heights, colors);
+         });
       }
    }
 }

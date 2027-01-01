@@ -1,5 +1,6 @@
 package com.rong.picturewall;
 
+import com.rong.picturewall.web.AdminBeacon;
 import com.rong.picturewall.web.AdminConfig;
 import com.rong.picturewall.web.AdminConfigView;
 import com.rong.picturewall.web.AdminDiscovery;
@@ -7,15 +8,18 @@ import com.rong.picturewall.web.AdminDisplay;
 import com.rong.picturewall.web.AdminLayout;
 import com.rong.picturewall.web.AdminPanelSource;
 import com.rong.picturewall.web.AdminSnapshot;
+import com.rong.picturewall.web.AdminTerrain;
 import com.rong.picturewall.web.AdminWebServer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.block.BlockState;
+import net.minecraft.block.MapColor;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
+import net.minecraft.world.Heightmap;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -33,7 +37,7 @@ import java.util.logging.Logger;
 
 public final class PictureWallWebAdmin {
 	private static final Logger WEB_LOG = Logger.getLogger("picturewall-web");
-	private static final String VERSION = "1.8.5";
+	private static final String VERSION = "1.8.6";
 	private static final String PLATFORM = "Fabric";
 	private static volatile AdminWebServer webServer;
 	private static volatile AdminConfig config;
@@ -92,6 +96,17 @@ public final class PictureWallWebAdmin {
 				currentConfig.filePath
 		);
 		publishDiscovery(current);
+		AdminBeacon.start(
+				WEB_LOG,
+				AdminBeacon.payload(
+						VERSION,
+						PLATFORM,
+						current.getVersion(),
+						current.getSaveProperties().getLevelName(),
+						created.port(),
+						current.isSingleplayer()
+				)
+		);
 		return true;
 	}
 
@@ -119,6 +134,7 @@ public final class PictureWallWebAdmin {
 	}
 
 	private static synchronized void stopWebPanel(boolean clearDiscovery) {
+		AdminBeacon.stop();
 		if (webServer != null) {
 			webServer.stop();
 			webServer = null;
@@ -485,6 +501,56 @@ public final class PictureWallWebAdmin {
 		@Override
 		public Result reload() {
 			return Result.error("Fabric 版请修改 config/picturewall-web.properties 后重启服务器生效");
+		}
+
+		@Override
+		public AdminTerrain terrain(String world, int minX, int minZ, int maxX, int maxZ, int resolution) {
+			return callOnServer(() -> {
+				MinecraftServer current = server;
+				if (current == null) {
+					throw new IllegalStateException("服务器尚未启动");
+				}
+				ServerWorld level = null;
+				for (ServerWorld candidate : current.getWorlds()) {
+					if (candidate.getRegistryKey().getValue().toString().equals(world)) {
+						level = candidate;
+						break;
+					}
+				}
+				if (level == null) {
+					throw new IllegalArgumentException("找不到维度：" + world);
+				}
+				int spanX = Math.max(1, maxX - minX + 1);
+				int spanZ = Math.max(1, maxZ - minZ + 1);
+				int step = AdminTerrain.stepFor(spanX, spanZ, resolution);
+				int columns = AdminTerrain.cellsFor(spanX, step);
+				int rows = AdminTerrain.cellsFor(spanZ, step);
+				int[] heights = new int[columns * rows];
+				int[] colors = new int[columns * rows];
+				int bottomY = level.getBottomY();
+				for (int row = 0; row < rows; row++) {
+					int z = AdminTerrain.sampleCenter(minZ, row, step);
+					for (int column = 0; column < columns; column++) {
+						int x = AdminTerrain.sampleCenter(minX, column, step);
+						int index = row * columns + column;
+						heights[index] = AdminTerrain.UNKNOWN_HEIGHT;
+						colors[index] = -1;
+						if (!FrameChunks.isLoaded(level, new BlockPos(x, 0, z))) {
+							continue;
+						}
+						int topY = level.getTopY(Heightmap.Type.MOTION_BLOCKING, x, z);
+						if (topY <= bottomY) {
+							continue;
+						}
+						BlockPos topPos = new BlockPos(x, topY - 1, z);
+						BlockState state = level.getBlockState(topPos);
+						MapColor mapColor = state.getMapColor(level, topPos);
+						heights[index] = topY - 1;
+						colors[index] = mapColor == null ? -1 : mapColor.color & 0xFFFFFF;
+					}
+				}
+				return new AdminTerrain(world, minX, minZ, step, columns, rows, heights, colors);
+			});
 		}
 	}
 }
