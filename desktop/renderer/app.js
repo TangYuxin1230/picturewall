@@ -7,6 +7,7 @@
   const VIEW_META = {
     dashboard: { title: '总览', subtitle: '实时掌握单机世界中的画框与媒体状态' },
     displays: { title: '画框管理', subtitle: '搜索、筛选并在线修改画框画面与裁剪' },
+    map: { title: '二维地图', subtitle: '把画框位置画在 X/Z 平面上，缩放查看每面墙的布局' },
     media: { title: '媒体库', subtitle: '管理单机存档的本地图片、GIF 与 MP4' },
     connection: { title: '游戏连接', subtitle: '查看本地桥接信息或切换连接地址' },
     settings: { title: '设置', subtitle: '桌面客户端偏好、游戏内配置与本地路径' }
@@ -22,6 +23,9 @@
     gameConfig: null,
     configDirty: false,
     configShowToken: false,
+    mapState: null,
+    mapRuntime: null,
+    lastViewSignature: '',
     currentView: 'dashboard',
     displayQuery: '',
     displayFilter: 'all',
@@ -741,9 +745,13 @@
         const overlaysOpen = $('#overlayRoot').children.length > 0;
         const editingGameConfig = state.currentView === 'settings' && state.configDirty;
         if (!overlaysOpen && !editingGameConfig) {
-          renderView();
-        } else if (state.drawer) {
-          // keep drawer content stable while editing
+          if (viewSignature() !== state.lastViewSignature) {
+            renderView({ animate: false });
+          } else {
+            updateLiveFields();
+          }
+        } else {
+          updateLiveFields();
         }
         if (manual) {
           toast('状态已刷新', 'success');
@@ -799,7 +807,7 @@
     $('#navDisplayCount').textContent = String(displayCount);
     const mediaCount = state.media.loaded ? state.media.entries.length : '';
     $('#navMediaCount').textContent = mediaCount === '' ? '' : String(mediaCount);
-    $('#appVersion').textContent = state.info?.version || server.version || '1.8.4';
+    $('#appVersion').textContent = state.info?.version || server.version || '1.8.5';
   }
 
   function navigate(view) {
@@ -815,8 +823,70 @@
     });
     const meta = VIEW_META[view];
     $('#pageTitle').textContent = meta.title;
+    const container = $('#viewContainer');
+    if (container) {
+      container.scrollTop = 0;
+    }
     updateSubtitle();
-    renderView();
+    renderView({ animate: true });
+  }
+
+  function viewSignature() {
+    const view = state.currentView;
+    const snapshot = state.snapshot;
+    const server = snapshot && snapshot.server ? snapshot.server : {};
+    const connection = state.connection;
+    const payload = {
+      view,
+      displays: state.displays,
+      server: {
+        name: server.name || '',
+        platform: server.platform || '',
+        version: server.version || '',
+        minecraftVersion: server.minecraftVersion || '',
+        onlinePlayers: server.onlinePlayers || 0,
+        maxPlayers: server.maxPlayers || 0,
+        frameCount: server.frameCount || 0,
+        linkedGroups: server.linkedGroups || 0,
+        canRemoveDisplays: Boolean(server.canRemoveDisplays),
+        players: server.players || [],
+        configPath: server.configPath || ''
+      },
+      connection: connection
+        ? [connection.baseUrl, connection.gameDir, connection.world, connection.platform, connection.version, connection.minecraftVersion]
+        : null
+    };
+    if (view === 'connection') {
+      payload.candidates = state.candidates.map((candidate) => [candidate.id, Boolean(candidate.online), Boolean(candidate.needsToken)]);
+      payload.settings = state.settings;
+    } else if (view === 'settings') {
+      payload.settings = state.settings;
+      payload.config = state.gameConfig;
+      payload.configUi = [state.configDirty, state.configShowToken];
+    } else if (view === 'media') {
+      payload.settings = state.settings;
+      payload.media = [
+        state.media.loaded,
+        state.media.dir,
+        state.media.query,
+        state.media.loading,
+        state.media.entries.map((entry) => [entry.name, entry.size, entry.mtime])
+      ];
+    } else if (view === 'displays') {
+      payload.filters = [state.displayQuery, state.displayFilter];
+    }
+    return JSON.stringify(payload);
+  }
+
+  function updateLiveFields() {
+    const server = state.snapshot && state.snapshot.server;
+    if (!server) {
+      return;
+    }
+    $$('[data-live="uptime"]').forEach((element) => {
+      element.textContent = formatDuration(server.uptimeSeconds);
+    });
+    updateRefreshStatus();
   }
 
   function updateSubtitle() {
@@ -838,18 +908,31 @@
       $('#pageSubtitle').textContent = state.media.dir;
       return;
     }
+    if (state.currentView === 'map') {
+      const worlds = mapWorlds();
+      $('#pageSubtitle').textContent = `共 ${state.displays.length} 个布局组 · ${worlds.length} 个维度 · 拖动平移 / 滚轮缩放 / 点击编辑`;
+      return;
+    }
     $('#pageSubtitle').textContent = meta.subtitle;
   }
 
-  function renderView() {
+  function renderView(options = {}) {
     const container = $('#viewContainer');
     if (!state.connection || !state.snapshot) {
       return;
+    }
+    const { animate = false } = options;
+    const scrollTop = container.scrollTop;
+    if (state.currentView !== 'map') {
+      state.mapRuntime = null;
     }
     let html = '';
     switch (state.currentView) {
       case 'displays':
         html = renderDisplaysView();
+        break;
+      case 'map':
+        html = renderMapView();
         break;
       case 'media':
         html = renderMediaView();
@@ -865,7 +948,10 @@
         break;
     }
     container.innerHTML = html;
-    container.firstElementChild?.classList.add('page-enter');
+    if (animate) {
+      container.firstElementChild?.classList.add('page-enter');
+    }
+    state.lastViewSignature = viewSignature();
     bindImageFallbacks(container);
     updateSubtitle();
     updateChrome();
@@ -878,6 +964,10 @@
     if (state.currentView === 'settings') {
       bindSettingsControls();
     }
+    if (state.currentView === 'map') {
+      mountMapView();
+    }
+    container.scrollTop = scrollTop;
   }
 
   /* ----------------------------------------------------------------------- */
@@ -1008,7 +1098,7 @@
                   <div class="kv-row"><span class="kv-key">版本</span><span class="kv-value amber">Picture Wall ${escapeHtml(server.version || '—')}</span></div>
                   <div class="kv-row"><span class="kv-key">Minecraft</span><span class="kv-value">${escapeHtml(server.minecraftVersion || '—')}</span></div>
                   <div class="kv-row"><span class="kv-key">管理地址</span><span class="kv-value mono">${escapeHtml(state.connection.baseUrl.replace(/^https?:\/\//, ''))}</span></div>
-                  <div class="kv-row"><span class="kv-key">运行时间</span><span class="kv-value">${escapeHtml(formatDuration(server.uptimeSeconds))}</span></div>
+                  <div class="kv-row"><span class="kv-key">运行时间</span><span class="kv-value" data-live="uptime">${escapeHtml(formatDuration(server.uptimeSeconds))}</span></div>
                 </div>
               </div>
             </section>
@@ -1250,6 +1340,590 @@
     if (label) {
       label.textContent = displayCountLabel();
     }
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* 2D map view                                                             */
+  /* ----------------------------------------------------------------------- */
+
+  const mapImageCache = new Map();
+
+  function mapWorlds() {
+    const worlds = [];
+    for (const display of state.displays) {
+      const world = display.world || 'unknown';
+      if (!worlds.includes(world)) {
+        worlds.push(world);
+      }
+    }
+    return worlds;
+  }
+
+  function ensureMapState() {
+    const worlds = mapWorlds();
+    const current = state.mapState && typeof state.mapState === 'object'
+      ? state.mapState
+      : { world: null, k: 0, tx: 0, ty: 0, fittedWorld: '', selectedId: null };
+    if (!current.world || !worlds.includes(current.world)) {
+      current.world = worlds[0] || null;
+      current.k = 0;
+      current.tx = 0;
+      current.ty = 0;
+      current.fittedWorld = '';
+    }
+    state.mapState = current;
+    return current;
+  }
+
+  function mapDisplays() {
+    const map = state.mapState;
+    if (!map || !map.world) {
+      return [];
+    }
+    return state.displays.filter((display) => (display.world || 'unknown') === map.world);
+  }
+
+  function mapFootprint(display) {
+    const facing = String(display.facing || '').toLowerCase();
+    const columns = Math.max(1, Number(display.columns) || 1);
+    const rows = Math.max(1, Number(display.rows) || 1);
+    let x0 = display.x;
+    let x1 = display.x;
+    let z0 = display.z;
+    let z1 = display.z;
+    if (facing === 'north') {
+      x0 = display.x - columns + 1;
+    } else if (facing === 'east') {
+      z0 = display.z - columns + 1;
+    } else if (facing === 'west') {
+      z1 = display.z + columns - 1;
+    } else {
+      x1 = display.x + columns - 1;
+    }
+    return { x0, x1, z0, z1, columns, rows, facing };
+  }
+
+  function facingLabel(facing) {
+    const labels = { north: '朝北', south: '朝南', east: '朝东', west: '朝西' };
+    return labels[String(facing || '').toLowerCase()] || '';
+  }
+
+  function renderMapView() {
+    const map = ensureMapState();
+    const worlds = mapWorlds();
+    const displays = mapDisplays();
+    const withImage = displays.filter((display) => display.hasImage).length;
+    const worldTabs = worlds.length > 0
+      ? worlds.map((world) => `<button class="${world === map.world ? 'active' : ''}" data-act="map-world" data-world="${escapeHtml(world)}">${escapeHtml(worldLabel(world))}</button>`).join('')
+      : '';
+    return `
+      <div class="map-page">
+        <div class="page-head">
+          <div>
+            <h2>二维地图</h2>
+            <p>按维度把画框投影到 X/Z 平面：右方向为东（+X），下方向为南（+Z）。拖动平移，滚轮缩放，点击画框直接编辑。</p>
+          </div>
+          <div class="head-actions">
+            <button class="btn btn-ghost btn-sm" data-act="map-fit">${icon('crop')}适应全部</button>
+            <button class="btn btn-ghost btn-sm" data-act="map-zoom-out">－</button>
+            <button class="btn btn-ghost btn-sm" data-act="map-zoom-in">＋</button>
+          </div>
+        </div>
+        <div class="map-toolbar">
+          <div class="segmented" id="mapWorldTabs">${worldTabs || '<span class="map-world-empty">暂无维度</span>'}</div>
+          <div class="map-legend">
+            <span class="map-legend-item"><i class="map-swatch filled"></i>已设置画面</span>
+            <span class="map-legend-item"><i class="map-swatch empty"></i>空画框</span>
+            <span class="map-legend-item">${icon('frame')}${displays.length} 个布局组 · ${withImage} 个已设置</span>
+          </div>
+        </div>
+        <div class="map-stage" id="mapStage">
+          <canvas id="mapCanvas" class="map-canvas"></canvas>
+          <div class="map-tooltip hidden" id="mapTooltip"></div>
+          <div class="map-compass" aria-hidden="true"><span>N</span><i></i></div>
+          <div class="map-empty ${displays.length === 0 ? '' : 'hidden'}" id="mapEmpty">
+            ${icon('map')}
+            <strong>${worlds.length === 0 ? '还没有画框' : '这个维度还没有画框'}</strong>
+            <p>在游戏中放置自定义画框后，它会自动出现在地图上。</p>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function resizeMapCanvas() {
+    const runtime = state.mapRuntime;
+    if (!runtime) {
+      return;
+    }
+    const rect = runtime.stage.getBoundingClientRect();
+    runtime.width = Math.max(1, Math.round(rect.width));
+    runtime.height = Math.max(1, Math.round(rect.height));
+    runtime.dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+    runtime.canvas.width = Math.round(runtime.width * runtime.dpr);
+    runtime.canvas.height = Math.round(runtime.height * runtime.dpr);
+    runtime.canvas.style.width = `${runtime.width}px`;
+    runtime.canvas.style.height = `${runtime.height}px`;
+  }
+
+  function fitMapToDisplays(redraw = true) {
+    const runtime = state.mapRuntime;
+    const map = ensureMapState();
+    if (!runtime) {
+      return;
+    }
+    const { width, height } = runtime;
+    const displays = mapDisplays();
+    if (!displays.length || width <= 1 || height <= 1) {
+      map.k = 1;
+      map.tx = width / 2;
+      map.ty = height / 2;
+      map.fittedWorld = map.world || '';
+      if (redraw) requestMapDraw();
+      return;
+    }
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const display of displays) {
+      const footprint = mapFootprint(display);
+      minX = Math.min(minX, footprint.x0);
+      maxX = Math.max(maxX, footprint.x1 + 1);
+      minZ = Math.min(minZ, footprint.z0);
+      maxZ = Math.max(maxZ, footprint.z1 + 1);
+    }
+    const pad = 64;
+    const spanX = Math.max(1, maxX - minX);
+    const spanZ = Math.max(1, maxZ - minZ);
+    const k = Math.min((width - pad * 2) / spanX, (height - pad * 2) / spanZ);
+    map.k = Math.max(0.02, Math.min(20, k));
+    map.tx = width / 2 - ((minX + maxX) / 2) * map.k;
+    map.ty = height / 2 - ((minZ + maxZ) / 2) * map.k;
+    map.fittedWorld = map.world || '';
+    if (redraw) {
+      requestMapDraw();
+    }
+  }
+
+  function zoomMap(factor) {
+    const runtime = state.mapRuntime;
+    const map = ensureMapState();
+    if (!runtime || !map.k) {
+      return;
+    }
+    const cx = runtime.width / 2;
+    const cy = runtime.height / 2;
+    const k = Math.max(0.02, Math.min(64, map.k * factor));
+    map.tx = cx - (cx - map.tx) * (k / map.k);
+    map.ty = cy - (cy - map.ty) * (k / map.k);
+    map.k = k;
+    requestMapDraw();
+  }
+
+  function requestMapDraw() {
+    const runtime = state.mapRuntime;
+    if (!runtime || runtime.raf) {
+      return;
+    }
+    runtime.raf = requestAnimationFrame(() => {
+      runtime.raf = 0;
+      drawMap();
+    });
+  }
+
+  function roundRectPath(ctx, x, y, width, height, radius) {
+    const r = Math.max(0, Math.min(radius, Math.min(width, height) / 2));
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + width - r, y);
+    ctx.quadraticCurveTo(x + width, y, x + width, y + r);
+    ctx.lineTo(x + width, y + height - r);
+    ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+    ctx.lineTo(x + r, y + height);
+    ctx.quadraticCurveTo(x, y + height, x, y + height - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  function mapImageFor(display) {
+    if (!display.hasImage) {
+      return null;
+    }
+    const src = safeImageSrc(display.source);
+    if (!src || isVideoLikeSource(display.source)) {
+      return null;
+    }
+    let entry = mapImageCache.get(src);
+    if (!entry) {
+      const img = new Image();
+      entry = { img, ready: false, failed: false };
+      img.decoding = 'async';
+      img.addEventListener('load', () => {
+        entry.ready = true;
+        requestMapDraw();
+      });
+      img.addEventListener('error', () => {
+        entry.failed = true;
+      });
+      img.src = src;
+      mapImageCache.set(src, entry);
+    }
+    return entry.ready ? entry.img : null;
+  }
+
+  function drawMap() {
+    const runtime = state.mapRuntime;
+    const map = state.mapState;
+    if (!runtime || !map) {
+      return;
+    }
+    const { ctx, width, height, dpr } = runtime;
+    if (!ctx || width <= 1 || height <= 1) {
+      return;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+
+    const background = ctx.createLinearGradient(0, 0, 0, height);
+    background.addColorStop(0, '#15161a');
+    background.addColorStop(1, '#101114');
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, width, height);
+
+    const k = map.k || 1;
+    const tx = map.tx;
+    const ty = map.ty;
+    const toScreenX = (worldX) => tx + worldX * k;
+    const toScreenY = (worldZ) => ty + worldZ * k;
+    const xMin = -tx / k;
+    const xMax = (width - tx) / k;
+    const zMin = -ty / k;
+    const zMax = (height - ty) / k;
+
+    const drawGrid = (size, color) => {
+      if (size * k < 6) {
+        return;
+      }
+      ctx.beginPath();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      const startX = Math.floor(xMin / size) * size;
+      for (let x = startX; x <= xMax; x += size) {
+        const sx = Math.round(toScreenX(x)) + 0.5;
+        ctx.moveTo(sx, 0);
+        ctx.lineTo(sx, height);
+      }
+      const startZ = Math.floor(zMin / size) * size;
+      for (let z = startZ; z <= zMax; z += size) {
+        const sy = Math.round(toScreenY(z)) + 0.5;
+        ctx.moveTo(0, sy);
+        ctx.lineTo(width, sy);
+      }
+      ctx.stroke();
+    };
+
+    const steps = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048];
+    let labelStep = steps[steps.length - 1];
+    for (const candidate of steps) {
+      if (candidate * k >= 84) {
+        labelStep = candidate;
+        break;
+      }
+    }
+    if (k >= 4) {
+      drawGrid(1, 'rgba(255, 255, 255, 0.035)');
+    }
+    drawGrid(16, 'rgba(255, 255, 255, 0.055)');
+    drawGrid(labelStep, 'rgba(248, 157, 19, 0.1)');
+
+    ctx.font = '11px "Cascadia Code", Consolas, monospace';
+    ctx.fillStyle = 'rgba(236, 233, 228, 0.42)';
+    ctx.textBaseline = 'top';
+    for (let x = Math.floor(xMin / labelStep) * labelStep; x <= xMax; x += labelStep) {
+      ctx.fillText(String(x), toScreenX(x) + 5, 6);
+    }
+    for (let z = Math.floor(zMin / labelStep) * labelStep; z <= zMax; z += labelStep) {
+      ctx.fillText(String(z), 6, toScreenY(z) + 5);
+    }
+
+    runtime.markers = [];
+    for (const display of mapDisplays()) {
+      const footprint = mapFootprint(display);
+      const minPx = 12;
+      let sx = toScreenX(footprint.x0);
+      let sy = toScreenY(footprint.z0);
+      let w = (footprint.x1 - footprint.x0 + 1) * k;
+      let d = (footprint.z1 - footprint.z0 + 1) * k;
+      if (w < minPx) {
+        sx -= (minPx - w) / 2;
+        w = minPx;
+      }
+      if (d < minPx) {
+        sy -= (minPx - d) / 2;
+        d = minPx;
+      }
+      const selected = map.selectedId === display.id;
+      const hovered = runtime.hoverId === display.id;
+      const radius = Math.min(5, Math.min(w, d) / 4);
+
+      ctx.save();
+      if (selected || hovered) {
+        ctx.shadowColor = selected ? 'rgba(248, 157, 19, 0.6)' : 'rgba(255, 255, 255, 0.28)';
+        ctx.shadowBlur = selected ? 16 : 10;
+      }
+      roundRectPath(ctx, sx, sy, w, d, radius);
+      ctx.fillStyle = display.hasImage ? 'rgba(248, 157, 19, 0.2)' : 'rgba(148, 141, 132, 0.12)';
+      ctx.fill();
+      ctx.restore();
+
+      const image = mapImageFor(display);
+      if (image && w >= 14 && d >= 14) {
+        ctx.save();
+        roundRectPath(ctx, sx, sy, w, d, radius);
+        ctx.clip();
+        const scale = Math.max(w / image.naturalWidth, d / image.naturalHeight);
+        const dw = image.naturalWidth * scale;
+        const dh = image.naturalHeight * scale;
+        ctx.drawImage(image, sx + (w - dw) / 2, sy + (d - dh) / 2, dw, dh);
+        ctx.restore();
+      }
+
+      ctx.save();
+      roundRectPath(ctx, sx + 0.5, sy + 0.5, Math.max(1, w - 1), Math.max(1, d - 1), radius);
+      ctx.lineWidth = selected ? 2 : 1;
+      if (display.hasImage) {
+        ctx.strokeStyle = selected ? '#ffc766' : hovered ? 'rgba(255, 255, 255, 0.85)' : 'rgba(248, 157, 19, 0.8)';
+      } else {
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = selected ? '#ffc766' : hovered ? 'rgba(255, 255, 255, 0.7)' : 'rgba(148, 141, 132, 0.6)';
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      if ((w >= 18 || d >= 18) && footprint.facing) {
+        const cx = sx + w / 2;
+        const cy = sy + d / 2;
+        const size = Math.min(5, Math.min(w, d) / 3);
+        ctx.save();
+        ctx.fillStyle = selected || hovered ? '#fff1d6' : 'rgba(236, 233, 228, 0.85)';
+        ctx.beginPath();
+        if (footprint.facing === 'north') {
+          ctx.moveTo(cx, sy + 1);
+          ctx.lineTo(cx - size, sy + 1 + size * 1.3);
+          ctx.lineTo(cx + size, sy + 1 + size * 1.3);
+        } else if (footprint.facing === 'south') {
+          ctx.moveTo(cx, sy + d - 1);
+          ctx.lineTo(cx - size, sy + d - 1 - size * 1.3);
+          ctx.lineTo(cx + size, sy + d - 1 - size * 1.3);
+        } else if (footprint.facing === 'east') {
+          ctx.moveTo(sx + w - 1, cy);
+          ctx.lineTo(sx + w - 1 - size * 1.3, cy - size);
+          ctx.lineTo(sx + w - 1 - size * 1.3, cy + size);
+        } else if (footprint.facing === 'west') {
+          ctx.moveTo(sx + 1, cy);
+          ctx.lineTo(sx + 1 + size * 1.3, cy - size);
+          ctx.lineTo(sx + 1 + size * 1.3, cy + size);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      runtime.markers.push({ display, x: sx, y: sy, w, d });
+    }
+
+    let scaleBlocks = 1;
+    for (const candidate of [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048]) {
+      if (candidate * k <= 150) {
+        scaleBlocks = candidate;
+      }
+    }
+    const scalePx = scaleBlocks * k;
+    const barX = width - scalePx - 22;
+    const barY = height - 24;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(236, 233, 228, 0.55)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(barX, barY - 6);
+    ctx.lineTo(barX, barY);
+    ctx.lineTo(barX + scalePx, barY);
+    ctx.lineTo(barX + scalePx, barY - 6);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(236, 233, 228, 0.65)';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(`${scaleBlocks} 格`, barX, barY - 8);
+    ctx.restore();
+  }
+
+  function mapHitTest(runtime, clientX, clientY) {
+    const rect = runtime.canvas.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    for (let index = runtime.markers.length - 1; index >= 0; index -= 1) {
+      const marker = runtime.markers[index];
+      const padX = marker.w < 18 ? (18 - marker.w) / 2 : 0;
+      const padY = marker.d < 18 ? (18 - marker.d) / 2 : 0;
+      if (x >= marker.x - padX && x <= marker.x + marker.w + padX
+        && y >= marker.y - padY && y <= marker.y + marker.d + padY) {
+        return marker.display;
+      }
+    }
+    return null;
+  }
+
+  function showMapTooltip(runtime, display, clientX, clientY) {
+    const tooltip = $('#mapTooltip');
+    if (!tooltip || !display) {
+      return;
+    }
+    const facing = facingLabel(display.facing);
+    tooltip.innerHTML = `
+      <strong>${escapeHtml(sourceLabel(display.source))}</strong>
+      <span>${escapeHtml(worldLabel(display.world))} · ${display.x}, ${display.y}, ${display.z}${facing ? ` · ${escapeHtml(facing)}` : ''}</span>
+      <span>${display.columns} × ${display.rows} 布局 · ${display.frameCount || 1} 个画框${display.group ? ' · 联动组' : ''}</span>
+      <em>点击编辑画面</em>`;
+    tooltip.classList.remove('hidden');
+    const rect = runtime.stage.getBoundingClientRect();
+    const x = clientX - rect.left + 16;
+    const y = clientY - rect.top + 16;
+    const maxX = rect.width - tooltip.offsetWidth - 10;
+    const maxY = rect.height - tooltip.offsetHeight - 10;
+    tooltip.style.left = `${Math.max(10, Math.min(maxX, x))}px`;
+    tooltip.style.top = `${Math.max(10, Math.min(maxY, y))}px`;
+  }
+
+  function hideMapTooltip() {
+    const tooltip = $('#mapTooltip');
+    if (tooltip) {
+      tooltip.classList.add('hidden');
+    }
+  }
+
+  function bindMapEvents(runtime) {
+    const { canvas } = runtime;
+    canvas.addEventListener('wheel', (event) => {
+      event.preventDefault();
+      const map = ensureMapState();
+      const rect = canvas.getBoundingClientRect();
+      const cx = event.clientX - rect.left;
+      const cy = event.clientY - rect.top;
+      const factor = Math.exp(-event.deltaY * 0.0015);
+      const k = Math.max(0.02, Math.min(64, map.k * factor));
+      map.tx = cx - (cx - map.tx) * (k / map.k);
+      map.ty = cy - (cy - map.ty) * (k / map.k);
+      map.k = k;
+      requestMapDraw();
+    }, { passive: false });
+
+    canvas.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) {
+        return;
+      }
+      const map = ensureMapState();
+      runtime.dragging = true;
+      runtime.moved = false;
+      runtime.start = { x: event.clientX, y: event.clientY, tx: map.tx, ty: map.ty };
+      canvas.setPointerCapture(event.pointerId);
+      canvas.classList.add('dragging');
+      hideMapTooltip();
+    });
+
+    canvas.addEventListener('pointermove', (event) => {
+      const map = ensureMapState();
+      if (runtime.dragging) {
+        const dx = event.clientX - runtime.start.x;
+        const dy = event.clientY - runtime.start.y;
+        if (Math.abs(dx) + Math.abs(dy) > 3) {
+          runtime.moved = true;
+        }
+        map.tx = runtime.start.tx + dx;
+        map.ty = runtime.start.ty + dy;
+        requestMapDraw();
+        return;
+      }
+      const hit = mapHitTest(runtime, event.clientX, event.clientY);
+      const hoverId = hit ? hit.id : null;
+      if (hoverId !== runtime.hoverId) {
+        runtime.hoverId = hoverId;
+        requestMapDraw();
+      }
+      canvas.style.cursor = hit ? 'pointer' : 'grab';
+      if (hit) {
+        showMapTooltip(runtime, hit, event.clientX, event.clientY);
+      } else {
+        hideMapTooltip();
+      }
+    });
+
+    const endDrag = (event) => {
+      if (!runtime.dragging) {
+        return;
+      }
+      runtime.dragging = false;
+      canvas.classList.remove('dragging');
+      try {
+        canvas.releasePointerCapture(event.pointerId);
+      } catch {
+        // pointer capture may already be released
+      }
+      if (runtime.moved) {
+        return;
+      }
+      const hit = mapHitTest(runtime, event.clientX, event.clientY);
+      if (hit) {
+        const map = ensureMapState();
+        map.selectedId = hit.id;
+        requestMapDraw();
+        hideMapTooltip();
+        openDrawer(hit);
+      }
+    };
+    canvas.addEventListener('pointerup', endDrag);
+    canvas.addEventListener('pointercancel', () => {
+      runtime.dragging = false;
+      canvas.classList.remove('dragging');
+    });
+    canvas.addEventListener('pointerleave', () => {
+      if (runtime.hoverId !== null) {
+        runtime.hoverId = null;
+        requestMapDraw();
+      }
+      hideMapTooltip();
+    });
+    canvas.addEventListener('dblclick', () => fitMapToDisplays(true));
+  }
+
+  function mountMapView() {
+    const canvas = $('#mapCanvas');
+    const stage = $('#mapStage');
+    if (!canvas || !stage) {
+      state.mapRuntime = null;
+      return;
+    }
+    const map = ensureMapState();
+    const runtime = {
+      canvas,
+      stage,
+      ctx: canvas.getContext('2d'),
+      width: 0,
+      height: 0,
+      dpr: 1,
+      markers: [],
+      hoverId: null,
+      dragging: false,
+      moved: false,
+      start: { x: 0, y: 0, tx: 0, ty: 0 },
+      raf: 0
+    };
+    state.mapRuntime = runtime;
+    resizeMapCanvas();
+    if (!map.k || map.fittedWorld !== (map.world || '')) {
+      fitMapToDisplays(false);
+    }
+    bindMapEvents(runtime);
+    requestMapDraw();
   }
 
   /* ----------------------------------------------------------------------- */
@@ -2061,7 +2735,7 @@
                   <div class="kv-row"><span class="kv-key">游戏目录</span><span class="kv-value mono">${escapeHtml(gameDir || '未关联')}</span></div>
                   <div class="kv-row"><span class="kv-key">媒体目录</span><span class="kv-value mono">${escapeHtml(mediaDir)}</span></div>
                   <div class="kv-row"><span class="kv-key">配置文件</span><span class="kv-value mono">${escapeHtml(server.configPath || conn.configPath || '—')}</span></div>
-                  <div class="kv-row"><span class="kv-key">运行时间</span><span class="kv-value">${escapeHtml(formatDuration(server.uptimeSeconds))}</span></div>
+                  <div class="kv-row"><span class="kv-key">运行时间</span><span class="kv-value" data-live="uptime">${escapeHtml(formatDuration(server.uptimeSeconds))}</span></div>
                 </div>
                 <div class="manual-actions" style="margin-top:16px">
                   <button class="btn btn-primary btn-sm" data-act="open-web-panel">${icon('external')}在浏览器打开网页面板</button>
@@ -2107,7 +2781,7 @@
               <div class="panel-body">
                 <div class="help-list">
                   <div class="help-step"><span class="help-num">1</span><div><strong>先进入单机存档</strong><span>模组只会在单人世界运行时写入桥接文件；停留在标题界面不会启动面板。</span></div></div>
-                  <div class="help-step"><span class="help-num">2</span><div><strong>使用 1.8.4 模组</strong><span>客户端既会读取 <span class="mono">%APPDATA%/PictureWall/bridge.json</span>，也会自动扫描本机 <span class="mono">127.0.0.1</span> 端口读取 <span class="mono">/api/bridge</span>，无需手动配置也能连接。</span></div></div>
+                  <div class="help-step"><span class="help-num">2</span><div><strong>使用 1.8.5 模组</strong><span>客户端既会读取 <span class="mono">%APPDATA%/PictureWall/bridge.json</span>，也会自动扫描本机 <span class="mono">127.0.0.1</span> 端口读取 <span class="mono">/api/bridge</span>，无需手动配置也能连接。</span></div></div>
                   <div class="help-step"><span class="help-num">3</span><div><strong>端口被占用或已禁用</strong><span>连接后可在「设置 → 游戏内配置」直接修改 <span class="mono">enabled</span>、<span class="mono">host</span>、<span class="mono">port</span> 与 <span class="mono">token</span>；也可以手动编辑 <span class="mono">config/picturewall-web.properties</span> 后重新进入存档。</span></div></div>
                 </div>
               </div>
@@ -2161,7 +2835,7 @@
             <div class="detected-empty">
               ${icon('info')}
               <strong>当前模组未提供配置接口</strong>
-              <span>升级到 Picture Wall 1.8.4 模组后，客户端会自动读取并可在此修改管理面板配置。</span>
+              <span>升级到 Picture Wall 1.8.5 模组后，客户端会自动读取并可在此修改管理面板配置。</span>
             </div>
           </div>
         </section>`;
@@ -2483,11 +3157,11 @@
             <section class="panel-card">
               <div class="panel-head">
                 <div><h3>${icon('info')}关于桌面客户端</h3><p>Picture Wall Desktop</p></div>
-                <span class="badge badge-amber">v${escapeHtml(info.version || '1.8.4')}</span>
+                <span class="badge badge-amber">v${escapeHtml(info.version || '1.8.5')}</span>
               </div>
               <div class="panel-body">
                 <div class="kv-list">
-                  <div class="kv-row"><span class="kv-key">客户端版本</span><span class="kv-value amber">${escapeHtml(info.version || '1.8.4')}</span></div>
+                  <div class="kv-row"><span class="kv-key">客户端版本</span><span class="kv-value amber">${escapeHtml(info.version || '1.8.5')}</span></div>
                   <div class="kv-row"><span class="kv-key">Electron</span><span class="kv-value">${escapeHtml(info.electron || '—')}</span></div>
                   <div class="kv-row"><span class="kv-key">Chromium</span><span class="kv-value">${escapeHtml(info.chrome || '—')}</span></div>
                   <div class="kv-row"><span class="kv-key">系统</span><span class="kv-value">${escapeHtml(`${info.platform || ''} ${info.arch || ''}`.trim())}</span></div>
@@ -2630,7 +3304,7 @@
         </div>
         <div class="modal-body">
           <div class="help-list">
-            <div class="help-step"><span class="help-num">1</span><div><strong>安装 1.8.4 模组并进入存档</strong><span>把对应加载器的 Picture Wall 模组放入 Minecraft 实例的 mods 目录，启动游戏并进入任意单机存档。</span></div></div>
+            <div class="help-step"><span class="help-num">1</span><div><strong>安装 1.8.5 模组并进入存档</strong><span>把对应加载器的 Picture Wall 模组放入 Minecraft 实例的 mods 目录，启动游戏并进入任意单机存档。</span></div></div>
             <div class="help-step"><span class="help-num">2</span><div><strong>等待自动发现</strong><span>模组启动管理面板后会在 <span class="mono">${escapeHtml(info.bridgeFile || '%APPDATA%/PictureWall/bridge.json')}</span> 写入本地桥接信息，客户端会立即出现「运行中」卡片。</span></div></div>
             <div class="help-step"><span class="help-num">3</span><div><strong>手动读取游戏目录</strong><span>如果自动发现没有出现，点击「选择游戏目录」选中包含 <span class="mono">config/picturewall-web.properties</span> 的目录（例如 <span class="mono">.minecraft</span> 或版本隔离目录），客户端会读取地址、端口与令牌。</span></div></div>
             <div class="help-step"><span class="help-num">4</span><div><strong>或者手动输入令牌</strong><span>打开 <span class="mono">config/picturewall-web.properties</span>，将 <span class="mono">host</span>、<span class="mono">port</span> 与 <span class="mono">token</span> 填入连接卡片即可。</span></div></div>
@@ -2755,6 +3429,24 @@
       }
       case 'goto':
         navigate(element.dataset.view);
+        break;
+      case 'map-world': {
+        const map = ensureMapState();
+        map.world = element.dataset.world || null;
+        map.k = 0;
+        map.fittedWorld = '';
+        map.selectedId = null;
+        renderView();
+        break;
+      }
+      case 'map-fit':
+        fitMapToDisplays(true);
+        break;
+      case 'map-zoom-in':
+        zoomMap(1.35);
+        break;
+      case 'map-zoom-out':
+        zoomMap(1 / 1.35);
         break;
       case 'open-display': {
         const display = findDisplay(element.dataset.id);
@@ -3061,6 +3753,14 @@
       } else {
         manualRefreshDiscovery();
       }
+    });
+
+    window.addEventListener('resize', () => {
+      if (!state.mapRuntime) {
+        return;
+      }
+      resizeMapCanvas();
+      requestMapDraw();
     });
   }
 

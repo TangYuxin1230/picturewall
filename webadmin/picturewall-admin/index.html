@@ -55,6 +55,10 @@
           <span>画框管理</span>
           <span class="nav-badge" id="navDisplayCount">0</span>
         </a>
+        <a class="nav-item" href="#/map" data-route="map">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4.5 4 6.4v13.1l5-1.9 6 2.4 5-1.9V5l-5 1.9z"/><path d="M9 4.5v13.1M15 6.9v13.1"/></svg>
+          <span>二维地图</span>
+        </a>
         <span class="nav-label">系统</span>
         <a class="nav-item" href="#/settings" data-route="settings">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.05-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.14.37.4.68.74.9H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.1Z"/></svg>
@@ -64,7 +68,7 @@
 
       <div class="side-footer">
         <div class="side-status"><span class="status-dot" id="sideStatusDot"></span><span id="sideStatusText">连接中…</span></div>
-        <div class="side-meta">Picture Wall <span id="sideVersion">v1.8.4</span></div>
+        <div class="side-meta">Picture Wall <span id="sideVersion">v1.8.5</span></div>
         <div class="side-links">
           <a href="https://github.com/TangYuxin1230/picturewall" target="_blank" rel="noopener">GitHub</a>
           <a href="https://picturewall.lhj.cn" target="_blank" rel="noopener">官网</a>
@@ -139,7 +143,7 @@
             <section class="card">
               <header class="card-head">
                 <h2>服务器信息</h2>
-                <span class="pill pill-soft">v<span id="serverVersion">1.8.4</span></span>
+                <span class="pill pill-soft">v<span id="serverVersion">1.8.5</span></span>
               </header>
               <div class="info-list" id="serverInfo"></div>
             </section>
@@ -245,7 +249,7 @@
                   <span class="field-hint" id="configSavedNote"></span>
                 </div>
               </form>
-              <p class="field-hint" id="configUnavailable" hidden>当前模组版本不支持在线读取配置，请编辑配置文件或升级到 Picture Wall 1.8.4。</p>
+              <p class="field-hint" id="configUnavailable" hidden>当前模组版本不支持在线读取配置，请编辑配置文件或升级到 Picture Wall 1.8.5。</p>
               <div class="callout">
                 <strong>修改端口 / 监听地址</strong>
                 <p id="portHelp">可直接在上方修改并应用，也可以编辑配置文件后重启服务器。Spigot / Paper / Leaf 也可执行 <code>/picturewall reload</code> 热重载。</p>
@@ -279,6 +283,34 @@
               <div class="info-list" id="aboutInfo"></div>
             </section>
           </div>
+        </section>
+
+        <section class="page" id="page-map" hidden>
+          <div class="map-toolbar">
+            <div class="segmented" id="mapWorldTabs"></div>
+            <div class="map-legend">
+              <span class="map-legend-item"><i class="map-swatch filled"></i>已设置画面</span>
+              <span class="map-legend-item"><i class="map-swatch empty"></i>空画框</span>
+              <span class="map-legend-item" id="mapSummary"></span>
+            </div>
+            <div class="map-actions">
+              <button class="btn btn-subtle btn-sm" id="mapZoomOut" type="button" title="缩小">－</button>
+              <button class="btn btn-subtle btn-sm" id="mapZoomIn" type="button" title="放大">＋</button>
+              <button class="btn btn-primary btn-sm" id="mapFit" type="button">适应全部</button>
+            </div>
+          </div>
+          <section class="card map-card">
+            <div class="map-stage" id="mapStage">
+              <canvas id="mapCanvas" class="map-canvas"></canvas>
+              <div class="map-tooltip" id="mapTooltip" hidden></div>
+              <div class="map-compass" aria-hidden="true"><span>N</span><i></i></div>
+              <div class="map-empty" id="mapEmpty" hidden>
+                <strong>这个维度还没有画框</strong>
+                <p>在游戏中放置自定义画框并设置图片后，它会出现在地图上。</p>
+              </div>
+              <div class="map-hint">拖动平移 · 滚轮缩放 · 点击画框编辑</div>
+            </div>
+          </section>
         </section>
       </main>
     </div>

@@ -33,7 +33,7 @@ import java.util.logging.Logger;
 
 public final class PictureWallWebAdmin {
 	private static final Logger WEB_LOG = Logger.getLogger("picturewall-web");
-	private static final String VERSION = "1.8.4";
+	private static final String VERSION = "1.8.5";
 	private static final String PLATFORM = "Fabric";
 	private static volatile AdminWebServer webServer;
 	private static volatile AdminConfig config;
@@ -216,7 +216,7 @@ public final class PictureWallWebAdmin {
 		queue.add(origin);
 		while (!queue.isEmpty() && members.size() < MAX_LAYOUT_FRAMES) {
 			BlockPos pos = queue.removeFirst();
-			if (!seen.add(pos) || !world.isChunkLoaded(pos)) {
+			if (!seen.add(pos) || !FrameChunks.isLoaded(world, pos)) {
 				continue;
 			}
 			BlockState state = world.getBlockState(pos);
@@ -235,7 +235,7 @@ public final class PictureWallWebAdmin {
 			members.add(frame);
 			for (Direction direction : neighbors) {
 				BlockPos next = pos.offset(direction);
-				if (!seen.contains(next) && world.isChunkLoaded(next)) {
+				if (!seen.contains(next) && FrameChunks.isLoaded(world, next)) {
 					queue.addLast(next.toImmutable());
 				}
 			}

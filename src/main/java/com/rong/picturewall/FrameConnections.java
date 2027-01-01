@@ -104,7 +104,7 @@ final class FrameConnections {
 
 		while (!queue.isEmpty()) {
 			BlockPos pos = queue.removeFirst();
-			if (!visited.add(pos) || !world.isChunkLoaded(pos)) {
+			if (!visited.add(pos) || !FrameChunks.isLoaded(world, pos)) {
 				continue;
 			}
 			if (!(world.getBlockEntity(pos) instanceof PictureFrameBlockEntity frame)
@@ -120,7 +120,7 @@ final class FrameConnections {
 			}
 			for (Direction direction : neighbors) {
 				BlockPos next = pos.offset(direction);
-				if (!visited.contains(next) && world.isChunkLoaded(next)) {
+				if (!visited.contains(next) && FrameChunks.isLoaded(world, next)) {
 					queue.addLast(next.toImmutable());
 				}
 			}

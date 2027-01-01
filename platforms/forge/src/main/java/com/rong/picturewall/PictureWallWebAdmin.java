@@ -36,7 +36,7 @@ import net.minecraftforge.fml.loading.FMLPaths;
 
 public final class PictureWallWebAdmin {
    private static final Logger WEB_LOG = Logger.getLogger("picturewall-web");
-   private static final String VERSION = "1.8.4";
+   private static final String VERSION = "1.8.5";
    private static final String PLATFORM = "Forge";
    private static volatile AdminWebServer webServer;
    private static volatile AdminConfig config;

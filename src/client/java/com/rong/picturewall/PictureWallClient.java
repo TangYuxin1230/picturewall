@@ -3,7 +3,7 @@ package com.rong.picturewall;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
-import net.fabricmc.fabric.api.client.rendering.v1.BlockEntityRendererRegistry;
+import net.minecraft.client.render.block.entity.BlockEntityRendererFactories;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.math.BlockPos;
 
@@ -24,7 +24,7 @@ public class PictureWallClient implements ClientModInitializer {
 			}
 			return ActionResult.PASS;
 		});
-		BlockEntityRendererRegistry.register(
+		BlockEntityRendererFactories.register(
 				PictureWallMod.PICTURE_FRAME_ENTITY,
 				PictureFrameBlockEntityRenderer::new
 		);

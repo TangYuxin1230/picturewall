@@ -3,6 +3,7 @@
   const ROUTES = {
     dashboard: { title: "仪表盘", crumb: "服务器 / 仪表盘" },
     displays: { title: "画框管理", crumb: "管理 / 画框管理" },
+    map: { title: "二维地图", crumb: "管理 / 二维地图" },
     settings: { title: "设置", crumb: "系统 / 设置" }
   };
 
@@ -15,6 +16,22 @@
   let refreshTimer = null;
   let loading = false;
   let configDirty = false;
+  const renderCache = new Map();
+
+  function setHtml(id, html) {
+    const element = $(id);
+    if (!element || renderCache.get(id) === html) return;
+    renderCache.set(id, html);
+    element.innerHTML = html;
+  }
+
+  function setText(id, text) {
+    const element = $(id);
+    if (!element) return;
+    if (renderCache.get(id) === text) return;
+    renderCache.set(id, text);
+    element.textContent = text;
+  }
 
   function escapeHtml(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, (character) => {
@@ -253,69 +270,74 @@
     if (!state) return;
     const server = state.server;
     const panel = state.panel || {};
-    $("sideVersion").textContent = `v${server.version || "1.8.4"}`;
-    $("serverVersion").textContent = server.version || "1.8.4";
-    $("platformPill").textContent = server.platform || "Picture Wall";
-    $("navDisplayCount").textContent = String(server.frameCount || (state.displays ? state.displays.length : 0));
+    setText("sideVersion", `v${server.version || "1.8.5"}`);
+    setText("serverVersion", server.version || "1.8.5");
+    setText("platformPill", server.platform || "Picture Wall");
+    setText("navDisplayCount", String(server.frameCount || (state.displays ? state.displays.length : 0)));
     renderDashboard();
     renderDisplays();
     renderSettings();
+    if (currentRoute === "map") {
+      renderMap(false);
+    }
   }
 
   function renderDashboard() {
     const server = state.server;
     const displays = sortedDisplays();
     const withImage = displays.filter((display) => display.hasImage).length;
-    $("statPlayers").textContent = String(server.onlinePlayers);
-    $("statPlayersSub").textContent = `/ ${server.maxPlayers} 最大`;
-    $("statFrames").textContent = String(server.frameCount);
-    $("statFramesSub").textContent = server.canRemoveDisplays ? "画框组" : "已加载";
-    $("statImages").textContent = String(withImage);
-    $("statImagesSub").textContent = "正在展示";
-    $("statGroups").textContent = String(server.linkedGroups || 0);
+    setText("statPlayers", String(server.onlinePlayers));
+    setText("statPlayersSub", `/ ${server.maxPlayers} 最大`);
+    setText("statFrames", String(server.frameCount));
+    setText("statFramesSub", server.canRemoveDisplays ? "画框组" : "已加载");
+    setText("statImages", String(withImage));
+    setText("statImagesSub", "正在展示");
+    setText("statGroups", String(server.linkedGroups || 0));
 
-    const panel = state.panel || {};
     const rows = [
       ["服务器名称", server.name || "Minecraft Server"],
       ["加载器 / 平台", server.platform || "-"],
       ["Minecraft 版本", server.minecraftVersion || "-"],
-      ["运行时间", formatUptime(server.uptimeSeconds)],
+      ["运行时间", ""],
       ["管理面板", `${window.location.protocol}//${window.location.host}`],
       ["配置文件", server.configPath || "-"]
     ];
-    $("serverInfo").innerHTML = rows.map(([label, value]) => {
+    setHtml("serverInfo", rows.map(([label, value]) => {
       const mono = label === "配置文件" || label === "管理面板";
-      return `<div class="info-row"><span class="info-label">${escapeHtml(label)}</span><span class="info-value${mono ? " mono" : ""}">${escapeHtml(value)}</span></div>`;
-    }).join("");
+      const content = label === "运行时间" ? '<span id="serverUptime"></span>' : escapeHtml(value);
+      return `<div class="info-row"><span class="info-label">${escapeHtml(label)}</span><span class="info-value${mono ? " mono" : ""}">${content}</span></div>`;
+    }).join(""));
+    const uptimeEl = $("serverUptime");
+    if (uptimeEl) {
+      uptimeEl.textContent = formatUptime(server.uptimeSeconds);
+    }
 
-    $("playerCountNote").textContent = `${server.onlinePlayers} / ${server.maxPlayers}`;
+    setText("playerCountNote", `${server.onlinePlayers} / ${server.maxPlayers}`);
     const players = server.players || [];
-    if (players.length === 0) {
-      $("playerList").innerHTML = '<span class="muted-note">当前没有玩家在线</span>';
-    } else {
-      $("playerList").innerHTML = players.map((name) => {
+    setHtml("playerList", players.length === 0
+      ? '<span class="muted-note">当前没有玩家在线</span>'
+      : players.map((name) => {
         const initial = String(name).trim().charAt(0).toUpperCase() || "?";
         return `<span class="player-chip"><span class="player-avatar">${escapeHtml(initial)}</span>${escapeHtml(name)}</span>`;
-      }).join("");
-    }
+      }).join(""));
 
     const recent = displays.slice(0, 5);
     const recentBody = $("recentDisplays");
     const tableWrap = recentBody.closest(".table-wrap");
     if (recent.length === 0) {
-      recentBody.innerHTML = "";
+      setHtml("recentDisplays", "");
       tableWrap.hidden = true;
       $("recentEmpty").hidden = false;
     } else {
       tableWrap.hidden = false;
       $("recentEmpty").hidden = true;
-      recentBody.innerHTML = recent.map((display) => `<tr>
+      setHtml("recentDisplays", recent.map((display) => `<tr>
         <td>${positionCell(display)}</td>
         <td>${kindBadge(display.kind)}</td>
         <td>${sourceCell(display)}</td>
         <td>${sizeAndState(display)}</td>
         <td class="col-actions">${actionButtons(display)}</td>
-      </tr>`).join("");
+      </tr>`).join(""));
     }
   }
 
@@ -333,30 +355,34 @@
     });
 
     const total = displays.length;
-    $("displayCountNote").textContent = filtered.length === total
+    setText("displayCountNote", filtered.length === total
       ? `共 ${total} 个布局组`
-      : `显示 ${filtered.length} / ${total} 个布局组`;
+      : `显示 ${filtered.length} / ${total} 个布局组`);
 
-    const body = $("displayRows");
     const empty = $("displaysEmpty");
     if (filtered.length === 0) {
-      body.innerHTML = "";
+      setHtml("displayRows", "");
       empty.hidden = false;
-      $("displaysEmptyText").textContent = total === 0
+      setText("displaysEmptyText", total === 0
         ? "在游戏中放置自定义画框并设置图片后，它会自动出现在这里。"
-        : "没有符合当前搜索或筛选条件的画框。";
+        : "没有符合当前搜索或筛选条件的画框。");
     } else {
       empty.hidden = true;
-      body.innerHTML = filtered.map(displayRow).join("");
+      setHtml("displayRows", filtered.map(displayRow).join(""));
     }
   }
 
   function populateConfigForm(config) {
     if (!config || configDirty) return;
-    $("configEnabled").value = config.enabled === false ? "false" : "true";
-    $("configHost").value = config.host || "0.0.0.0";
-    $("configPort").value = String(config.port || 8765);
-    $("configToken").value = config.token || "";
+    const enabled = $("configEnabled");
+    const host = $("configHost");
+    const port = $("configPort");
+    const tokenInput = $("configToken");
+    const enabledValue = config.enabled === false ? "false" : "true";
+    if (enabled.value !== enabledValue) enabled.value = enabledValue;
+    if (host.value !== (config.host || "0.0.0.0")) host.value = config.host || "0.0.0.0";
+    if (port.value !== String(config.port || 8765)) port.value = String(config.port || 8765);
+    if (tokenInput.value !== (config.token || "")) tokenInput.value = config.token || "";
   }
 
   function renderSettings() {
@@ -369,25 +395,546 @@
       ["访问令牌", "已启用（已隐藏）"],
       ["配置文件", server.configPath || (config && config.configPath) || "-"]
     ];
-    $("panelInfo").innerHTML = panelRows.map(([label, value]) => `<div class="info-row"><span class="info-label">${escapeHtml(label)}</span><span class="info-value mono">${escapeHtml(value)}</span></div>`).join("");
+    setHtml("panelInfo", panelRows.map(([label, value]) => `<div class="info-row"><span class="info-label">${escapeHtml(label)}</span><span class="info-value mono">${escapeHtml(value)}</span></div>`).join(""));
     $("configForm").hidden = !config;
     $("configUnavailable").hidden = Boolean(config);
     if (config) {
       populateConfigForm(config);
     }
     const isBukkit = /Spigot|Paper|Leaf|Bukkit/i.test(server.platform || "");
-    $("portHelp").innerHTML = isBukkit
+    setHtml("portHelp", isBukkit
       ? `可直接在上方修改并应用，也可以编辑 <code>plugins/PictureWall/config.yml</code> 中 <code>web-panel</code> 后执行 <code>/picturewall reload</code>。`
-      : `可直接在上方修改并应用，也可以编辑 <code>config/picturewall-web.properties</code> 后重启服务器生效。`;
+      : `可直接在上方修改并应用，也可以编辑 <code>config/picturewall-web.properties</code> 后重启服务器生效。`);
 
     const aboutRows = [
-      ["插件 / 模组版本", `v${server.version || "1.8.4"}`],
+      ["插件 / 模组版本", `v${server.version || "1.8.5"}`],
       ["平台", server.platform || "-"],
       ["Minecraft", server.minecraftVersion || "-"],
       ["画框数量", String(server.frameCount)],
       ["项目地址", "github.com/TangYuxin1230/picturewall"]
     ];
-    $("aboutInfo").innerHTML = aboutRows.map(([label, value]) => `<div class="info-row"><span class="info-label">${escapeHtml(label)}</span><span class="info-value${label === "项目地址" ? " mono" : ""}">${escapeHtml(value)}</span></div>`).join("");
+    setHtml("aboutInfo", aboutRows.map(([label, value]) => `<div class="info-row"><span class="info-label">${escapeHtml(label)}</span><span class="info-value${label === "项目地址" ? " mono" : ""}">${escapeHtml(value)}</span></div>`).join(""));
+  }
+
+  /* ---------- 2D map ---------- */
+
+  const mapImages = new Map();
+  let mapState = null;
+  let mapRuntime = null;
+
+  function mapWorldLabel(world) {
+    if (!world) return "未知维度";
+    if (world === "minecraft:overworld") return "主世界";
+    if (world === "minecraft:the_nether") return "下界";
+    if (world === "minecraft:the_end") return "末地";
+    return String(world).replace(/^minecraft:/, "");
+  }
+
+  function mapSourceLabel(display) {
+    const source = display.source || "";
+    if (!source) return "未设置画面";
+    if (source.startsWith("local:")) return `本地 · ${source.slice(6)}`;
+    return source;
+  }
+
+  function mapFacingLabel(facing) {
+    const labels = { north: "朝北", south: "朝南", east: "朝东", west: "朝西" };
+    return labels[String(facing || "").toLowerCase()] || "";
+  }
+
+  function mapWorlds() {
+    const worlds = [];
+    for (const display of state && state.displays ? state.displays : []) {
+      const world = display.world || "unknown";
+      if (!worlds.includes(world)) worlds.push(world);
+    }
+    return worlds;
+  }
+
+  function ensureMapState() {
+    const worlds = mapWorlds();
+    if (!mapState) {
+      mapState = { world: null, k: 0, tx: 0, ty: 0, fittedWorld: "", selectedId: null };
+    }
+    if (!mapState.world || !worlds.includes(mapState.world)) {
+      mapState.world = worlds[0] || null;
+      mapState.k = 0;
+      mapState.tx = 0;
+      mapState.ty = 0;
+      mapState.fittedWorld = "";
+    }
+    return mapState;
+  }
+
+  function mapDisplays() {
+    if (!mapState || !mapState.world || !state) return [];
+    return state.displays.filter((display) => (display.world || "unknown") === mapState.world);
+  }
+
+  function mapFootprint(display) {
+    const facing = String(display.facing || "").toLowerCase();
+    const columns = Math.max(1, Number(display.columns) || 1);
+    const rows = Math.max(1, Number(display.rows) || 1);
+    let x0 = display.x;
+    let x1 = display.x;
+    let z0 = display.z;
+    let z1 = display.z;
+    if (facing === "north") {
+      x0 = display.x - columns + 1;
+    } else if (facing === "east") {
+      z0 = display.z - columns + 1;
+    } else if (facing === "west") {
+      z1 = display.z + columns - 1;
+    } else {
+      x1 = display.x + columns - 1;
+    }
+    return { x0, x1, z0, z1, columns, rows, facing };
+  }
+
+  function renderMap(resetView) {
+    if (!state) return;
+    const map = ensureMapState();
+    const worlds = mapWorlds();
+    const displays = mapDisplays();
+    setHtml("mapWorldTabs", worlds.length === 0
+      ? '<span class="map-world-empty">暂无维度</span>'
+      : worlds.map((world) => `<button class="${world === map.world ? "active" : ""}" type="button" data-action="map-world" data-world="${escapeHtml(world)}">${escapeHtml(mapWorldLabel(world))}</button>`).join(""));
+    const withImage = displays.filter((display) => display.hasImage).length;
+    setText("mapSummary", `${displays.length} 个布局组 · ${withImage} 个已设置`);
+    const empty = $("mapEmpty");
+    if (empty) empty.hidden = displays.length > 0;
+    mountMap(Boolean(resetView));
+  }
+
+  function resizeMapCanvas() {
+    if (!mapRuntime) return;
+    const rect = mapRuntime.stage.getBoundingClientRect();
+    mapRuntime.width = Math.max(1, Math.round(rect.width));
+    mapRuntime.height = Math.max(1, Math.round(rect.height));
+    mapRuntime.dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+    mapRuntime.canvas.width = Math.round(mapRuntime.width * mapRuntime.dpr);
+    mapRuntime.canvas.height = Math.round(mapRuntime.height * mapRuntime.dpr);
+    mapRuntime.canvas.style.width = `${mapRuntime.width}px`;
+    mapRuntime.canvas.style.height = `${mapRuntime.height}px`;
+  }
+
+  function fitMapToDisplays(redraw) {
+    const map = ensureMapState();
+    if (!mapRuntime) return;
+    const width = mapRuntime.width;
+    const height = mapRuntime.height;
+    const displays = mapDisplays();
+    if (!displays.length || width <= 1 || height <= 1) {
+      map.k = 1;
+      map.tx = width / 2;
+      map.ty = height / 2;
+      map.fittedWorld = map.world || "";
+      if (redraw) requestMapDraw();
+      return;
+    }
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const display of displays) {
+      const footprint = mapFootprint(display);
+      minX = Math.min(minX, footprint.x0);
+      maxX = Math.max(maxX, footprint.x1 + 1);
+      minZ = Math.min(minZ, footprint.z0);
+      maxZ = Math.max(maxZ, footprint.z1 + 1);
+    }
+    const pad = 64;
+    const spanX = Math.max(1, maxX - minX);
+    const spanZ = Math.max(1, maxZ - minZ);
+    const k = Math.min((width - pad * 2) / spanX, (height - pad * 2) / spanZ);
+    map.k = Math.max(0.02, Math.min(20, k));
+    map.tx = width / 2 - ((minX + maxX) / 2) * map.k;
+    map.ty = height / 2 - ((minZ + maxZ) / 2) * map.k;
+    map.fittedWorld = map.world || "";
+    if (redraw) requestMapDraw();
+  }
+
+  function zoomMap(factor) {
+    const map = ensureMapState();
+    if (!mapRuntime || !map.k) return;
+    const cx = mapRuntime.width / 2;
+    const cy = mapRuntime.height / 2;
+    const k = Math.max(0.02, Math.min(64, map.k * factor));
+    map.tx = cx - (cx - map.tx) * (k / map.k);
+    map.ty = cy - (cy - map.ty) * (k / map.k);
+    map.k = k;
+    requestMapDraw();
+  }
+
+  function requestMapDraw() {
+    if (!mapRuntime || mapRuntime.raf) return;
+    mapRuntime.raf = requestAnimationFrame(() => {
+      mapRuntime.raf = 0;
+      drawMap();
+    });
+  }
+
+  function roundRectPath(ctx, x, y, width, height, radius) {
+    const r = Math.max(0, Math.min(radius, Math.min(width, height) / 2));
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + width - r, y);
+    ctx.quadraticCurveTo(x + width, y, x + width, y + r);
+    ctx.lineTo(x + width, y + height - r);
+    ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+    ctx.lineTo(x + r, y + height);
+    ctx.quadraticCurveTo(x, y + height, x, y + height - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  function mapImageFor(display) {
+    if (!display.hasImage) return null;
+    const source = String(display.source || "");
+    if (!/^https?:\/\//i.test(source)) return null;
+    let entry = mapImages.get(source);
+    if (!entry) {
+      const img = new Image();
+      entry = { img, ready: false, failed: false };
+      img.decoding = "async";
+      img.addEventListener("load", () => {
+        entry.ready = true;
+        requestMapDraw();
+      });
+      img.addEventListener("error", () => {
+        entry.failed = true;
+      });
+      img.src = source;
+      mapImages.set(source, entry);
+    }
+    return entry.ready ? entry.img : null;
+  }
+
+  function drawMap() {
+    if (!mapRuntime || !mapState) return;
+    const { ctx, width, height, dpr } = mapRuntime;
+    if (!ctx || width <= 1 || height <= 1) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+
+    const background = ctx.createLinearGradient(0, 0, 0, height);
+    background.addColorStop(0, "#15161a");
+    background.addColorStop(1, "#101114");
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, width, height);
+
+    const k = mapState.k || 1;
+    const tx = mapState.tx;
+    const ty = mapState.ty;
+    const toScreenX = (worldX) => tx + worldX * k;
+    const toScreenY = (worldZ) => ty + worldZ * k;
+    const xMin = -tx / k;
+    const xMax = (width - tx) / k;
+    const zMin = -ty / k;
+    const zMax = (height - ty) / k;
+
+    const drawGrid = (size, color) => {
+      if (size * k < 6) return;
+      ctx.beginPath();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      for (let x = Math.floor(xMin / size) * size; x <= xMax; x += size) {
+        const sx = Math.round(toScreenX(x)) + 0.5;
+        ctx.moveTo(sx, 0);
+        ctx.lineTo(sx, height);
+      }
+      for (let z = Math.floor(zMin / size) * size; z <= zMax; z += size) {
+        const sy = Math.round(toScreenY(z)) + 0.5;
+        ctx.moveTo(0, sy);
+        ctx.lineTo(width, sy);
+      }
+      ctx.stroke();
+    };
+
+    const steps = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048];
+    let labelStep = steps[steps.length - 1];
+    for (const candidate of steps) {
+      if (candidate * k >= 84) {
+        labelStep = candidate;
+        break;
+      }
+    }
+    if (k >= 4) drawGrid(1, "rgba(255, 255, 255, 0.035)");
+    drawGrid(16, "rgba(255, 255, 255, 0.055)");
+    drawGrid(labelStep, "rgba(248, 157, 19, 0.1)");
+
+    ctx.font = '11px "JetBrains Mono", Consolas, monospace';
+    ctx.fillStyle = "rgba(236, 233, 228, 0.42)";
+    ctx.textBaseline = "top";
+    for (let x = Math.floor(xMin / labelStep) * labelStep; x <= xMax; x += labelStep) {
+      ctx.fillText(String(x), toScreenX(x) + 5, 6);
+    }
+    for (let z = Math.floor(zMin / labelStep) * labelStep; z <= zMax; z += labelStep) {
+      ctx.fillText(String(z), 6, toScreenY(z) + 5);
+    }
+
+    mapRuntime.markers = [];
+    for (const display of mapDisplays()) {
+      const footprint = mapFootprint(display);
+      const minPx = 12;
+      let sx = toScreenX(footprint.x0);
+      let sy = toScreenY(footprint.z0);
+      let w = (footprint.x1 - footprint.x0 + 1) * k;
+      let d = (footprint.z1 - footprint.z0 + 1) * k;
+      if (w < minPx) {
+        sx -= (minPx - w) / 2;
+        w = minPx;
+      }
+      if (d < minPx) {
+        sy -= (minPx - d) / 2;
+        d = minPx;
+      }
+      const selected = mapState.selectedId === display.id;
+      const hovered = mapRuntime.hoverId === display.id;
+      const radius = Math.min(5, Math.min(w, d) / 4);
+
+      ctx.save();
+      if (selected || hovered) {
+        ctx.shadowColor = selected ? "rgba(248, 157, 19, 0.6)" : "rgba(255, 255, 255, 0.28)";
+        ctx.shadowBlur = selected ? 16 : 10;
+      }
+      roundRectPath(ctx, sx, sy, w, d, radius);
+      ctx.fillStyle = display.hasImage ? "rgba(248, 157, 19, 0.2)" : "rgba(148, 141, 132, 0.12)";
+      ctx.fill();
+      ctx.restore();
+
+      const image = mapImageFor(display);
+      if (image && w >= 14 && d >= 14) {
+        ctx.save();
+        roundRectPath(ctx, sx, sy, w, d, radius);
+        ctx.clip();
+        const scale = Math.max(w / image.naturalWidth, d / image.naturalHeight);
+        const dw = image.naturalWidth * scale;
+        const dh = image.naturalHeight * scale;
+        ctx.drawImage(image, sx + (w - dw) / 2, sy + (d - dh) / 2, dw, dh);
+        ctx.restore();
+      }
+
+      ctx.save();
+      roundRectPath(ctx, sx + 0.5, sy + 0.5, Math.max(1, w - 1), Math.max(1, d - 1), radius);
+      ctx.lineWidth = selected ? 2 : 1;
+      if (display.hasImage) {
+        ctx.strokeStyle = selected ? "#ffc766" : hovered ? "rgba(255, 255, 255, 0.85)" : "rgba(248, 157, 19, 0.8)";
+      } else {
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = selected ? "#ffc766" : hovered ? "rgba(255, 255, 255, 0.7)" : "rgba(148, 141, 132, 0.6)";
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      if ((w >= 18 || d >= 18) && footprint.facing) {
+        const cx = sx + w / 2;
+        const cy = sy + d / 2;
+        const size = Math.min(5, Math.min(w, d) / 3);
+        ctx.save();
+        ctx.fillStyle = selected || hovered ? "#fff1d6" : "rgba(236, 233, 228, 0.85)";
+        ctx.beginPath();
+        if (footprint.facing === "north") {
+          ctx.moveTo(cx, sy + 1);
+          ctx.lineTo(cx - size, sy + 1 + size * 1.3);
+          ctx.lineTo(cx + size, sy + 1 + size * 1.3);
+        } else if (footprint.facing === "south") {
+          ctx.moveTo(cx, sy + d - 1);
+          ctx.lineTo(cx - size, sy + d - 1 - size * 1.3);
+          ctx.lineTo(cx + size, sy + d - 1 - size * 1.3);
+        } else if (footprint.facing === "east") {
+          ctx.moveTo(sx + w - 1, cy);
+          ctx.lineTo(sx + w - 1 - size * 1.3, cy - size);
+          ctx.lineTo(sx + w - 1 - size * 1.3, cy + size);
+        } else if (footprint.facing === "west") {
+          ctx.moveTo(sx + 1, cy);
+          ctx.lineTo(sx + 1 + size * 1.3, cy - size);
+          ctx.lineTo(sx + 1 + size * 1.3, cy + size);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      mapRuntime.markers.push({ display, x: sx, y: sy, w, d });
+    }
+
+    let scaleBlocks = 1;
+    for (const candidate of [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048]) {
+      if (candidate * k <= 150) scaleBlocks = candidate;
+    }
+    const scalePx = scaleBlocks * k;
+    const barX = width - scalePx - 22;
+    const barY = height - 24;
+    ctx.save();
+    ctx.strokeStyle = "rgba(236, 233, 228, 0.55)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(barX, barY - 6);
+    ctx.lineTo(barX, barY);
+    ctx.lineTo(barX + scalePx, barY);
+    ctx.lineTo(barX + scalePx, barY - 6);
+    ctx.stroke();
+    ctx.fillStyle = "rgba(236, 233, 228, 0.65)";
+    ctx.textBaseline = "bottom";
+    ctx.fillText(`${scaleBlocks} 格`, barX, barY - 8);
+    ctx.restore();
+  }
+
+  function mapHitTest(runtime, clientX, clientY) {
+    const rect = runtime.canvas.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    for (let index = runtime.markers.length - 1; index >= 0; index -= 1) {
+      const marker = runtime.markers[index];
+      const padX = marker.w < 18 ? (18 - marker.w) / 2 : 0;
+      const padY = marker.d < 18 ? (18 - marker.d) / 2 : 0;
+      if (x >= marker.x - padX && x <= marker.x + marker.w + padX
+        && y >= marker.y - padY && y <= marker.y + marker.d + padY) {
+        return marker.display;
+      }
+    }
+    return null;
+  }
+
+  function showMapTooltip(runtime, display, clientX, clientY) {
+    const tooltip = $("mapTooltip");
+    if (!tooltip || !display) return;
+    const facing = mapFacingLabel(display.facing);
+    const location = `${mapWorldLabel(display.world)} · ${display.x}, ${display.y}, ${display.z}${facing ? ` · ${facing}` : ""}`;
+    tooltip.innerHTML = `<strong>${escapeHtml(mapSourceLabel(display))}</strong>
+      <span>${escapeHtml(location)}</span>
+      <span>${display.columns} × ${display.rows} 布局 · ${display.frameCount || 1} 个画框${display.group ? " · 联动组" : ""}</span>
+      <em>点击编辑画面</em>`;
+    tooltip.hidden = false;
+    const rect = runtime.stage.getBoundingClientRect();
+    const x = clientX - rect.left + 16;
+    const y = clientY - rect.top + 16;
+    const maxX = rect.width - tooltip.offsetWidth - 10;
+    const maxY = rect.height - tooltip.offsetHeight - 10;
+    tooltip.style.left = `${Math.max(10, Math.min(maxX, x))}px`;
+    tooltip.style.top = `${Math.max(10, Math.min(maxY, y))}px`;
+  }
+
+  function hideMapTooltip() {
+    const tooltip = $("mapTooltip");
+    if (tooltip) tooltip.hidden = true;
+  }
+
+  function bindMapEvents(runtime) {
+    const canvas = runtime.canvas;
+    canvas.addEventListener("wheel", (event) => {
+      event.preventDefault();
+      const map = ensureMapState();
+      const rect = canvas.getBoundingClientRect();
+      const cx = event.clientX - rect.left;
+      const cy = event.clientY - rect.top;
+      const factor = Math.exp(-event.deltaY * 0.0015);
+      const k = Math.max(0.02, Math.min(64, map.k * factor));
+      map.tx = cx - (cx - map.tx) * (k / map.k);
+      map.ty = cy - (cy - map.ty) * (k / map.k);
+      map.k = k;
+      requestMapDraw();
+    }, { passive: false });
+
+    canvas.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      const map = ensureMapState();
+      runtime.dragging = true;
+      runtime.moved = false;
+      runtime.start = { x: event.clientX, y: event.clientY, tx: map.tx, ty: map.ty };
+      canvas.setPointerCapture(event.pointerId);
+      canvas.classList.add("dragging");
+      hideMapTooltip();
+    });
+
+    canvas.addEventListener("pointermove", (event) => {
+      const map = ensureMapState();
+      if (runtime.dragging) {
+        const dx = event.clientX - runtime.start.x;
+        const dy = event.clientY - runtime.start.y;
+        if (Math.abs(dx) + Math.abs(dy) > 3) runtime.moved = true;
+        map.tx = runtime.start.tx + dx;
+        map.ty = runtime.start.ty + dy;
+        requestMapDraw();
+        return;
+      }
+      const hit = mapHitTest(runtime, event.clientX, event.clientY);
+      const hoverId = hit ? hit.id : null;
+      if (hoverId !== runtime.hoverId) {
+        runtime.hoverId = hoverId;
+        requestMapDraw();
+      }
+      canvas.style.cursor = hit ? "pointer" : "grab";
+      if (hit) {
+        showMapTooltip(runtime, hit, event.clientX, event.clientY);
+      } else {
+        hideMapTooltip();
+      }
+    });
+
+    const endDrag = (event) => {
+      if (!runtime.dragging) return;
+      runtime.dragging = false;
+      canvas.classList.remove("dragging");
+      try {
+        canvas.releasePointerCapture(event.pointerId);
+      } catch (error) {
+        // pointer capture already released
+      }
+      if (runtime.moved) return;
+      const hit = mapHitTest(runtime, event.clientX, event.clientY);
+      if (hit) {
+        const map = ensureMapState();
+        map.selectedId = hit.id;
+        requestMapDraw();
+        hideMapTooltip();
+        openEditModal(hit.id);
+      }
+    };
+    canvas.addEventListener("pointerup", endDrag);
+    canvas.addEventListener("pointercancel", () => {
+      runtime.dragging = false;
+      canvas.classList.remove("dragging");
+    });
+    canvas.addEventListener("pointerleave", () => {
+      if (runtime.hoverId !== null) {
+        runtime.hoverId = null;
+        requestMapDraw();
+      }
+      hideMapTooltip();
+    });
+    canvas.addEventListener("dblclick", () => fitMapToDisplays(true));
+  }
+
+  function mountMap(resetView) {
+    const canvas = $("mapCanvas");
+    const stage = $("mapStage");
+    if (!canvas || !stage) return;
+    if (!mapRuntime || mapRuntime.canvas !== canvas) {
+      mapRuntime = {
+        canvas,
+        stage,
+        ctx: canvas.getContext("2d"),
+        width: 0,
+        height: 0,
+        dpr: 1,
+        markers: [],
+        hoverId: null,
+        dragging: false,
+        moved: false,
+        start: { x: 0, y: 0, tx: 0, ty: 0 },
+        raf: 0
+      };
+      bindMapEvents(mapRuntime);
+    }
+    resizeMapCanvas();
+    const map = ensureMapState();
+    if (resetView || !map.k || map.fittedWorld !== (map.world || "")) {
+      fitMapToDisplays(false);
+    }
+    requestMapDraw();
   }
 
   function applyRoute() {
@@ -407,6 +954,7 @@
     if (route === "displays" && state) renderDisplays();
     if (route === "dashboard" && state) renderDashboard();
     if (route === "settings" && state) renderSettings();
+    if (route === "map" && state) renderMap(true);
     $("sidebar").classList.remove("open");
   }
 
@@ -640,6 +1188,15 @@
     $("logoutBtn").addEventListener("click", logout);
     $("searchInput").addEventListener("input", renderDisplays);
     $("filterSelect").addEventListener("change", renderDisplays);
+    $("mapZoomIn").addEventListener("click", () => zoomMap(1.35));
+    $("mapZoomOut").addEventListener("click", () => zoomMap(1 / 1.35));
+    $("mapFit").addEventListener("click", () => fitMapToDisplays(true));
+    window.addEventListener("resize", () => {
+      if (mapRuntime && currentRoute === "map") {
+        resizeMapCanvas();
+        requestMapDraw();
+      }
+    });
 
     $("loginForm").addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -691,6 +1248,14 @@
         const id = actionElement.getAttribute("data-id");
         if (action === "edit") openEditModal(id);
         if (action === "remove") requestRemove(id);
+        if (action === "map-world") {
+          const map = ensureMapState();
+          map.world = actionElement.getAttribute("data-world") || null;
+          map.k = 0;
+          map.fittedWorld = "";
+          map.selectedId = null;
+          renderMap(true);
+        }
         return;
       }
       if (target.closest("[data-close-modal]")) closeEditModal();

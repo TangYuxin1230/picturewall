@@ -41,7 +41,7 @@ public class FrameLinkerItem extends Item {
 			player.sendMessage(Text.translatable("picturewall.link.first_selected"), true);
 			return ActionResult.SUCCESS;
 		}
-		if (previous.world != world || !world.isChunkLoaded(previous.pos)
+		if (previous.world != world || !FrameChunks.isLoaded(world, previous.pos)
 				|| world.getTime() - previous.selectedAt > 600
 				|| player.squaredDistanceTo(previous.pos.toCenterPos()) > 64.0
 				|| !world.getBlockState(previous.pos).isOf(PictureWallMod.PICTURE_FRAME)) {

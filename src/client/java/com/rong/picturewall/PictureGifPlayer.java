@@ -84,9 +84,6 @@ final class PictureGifPlayer {
 			initialFrame = first.image;
 			return new PictureGifPlayer(decoder, metadata, initialFrame, first.delayMillis);
 		} catch (IOException exception) {
-			if (initialFrame != null) {
-				initialFrame.close();
-			}
 			decoder.close();
 			throw exception;
 		} catch (RuntimeException exception) {

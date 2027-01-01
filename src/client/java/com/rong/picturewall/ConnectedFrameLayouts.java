@@ -64,7 +64,7 @@ final class ConnectedFrameLayouts {
 			maxZ = Math.max(maxZ, pos.getZ());
 			for (Direction direction : neighbors) {
 				BlockPos next = pos.offset(direction);
-				if (world.isChunkLoaded(next) && !visited.contains(next)) {
+				if (FrameChunks.isLoaded(world, next) && !visited.contains(next)) {
 					queue.addLast(next.toImmutable());
 				}
 			}
